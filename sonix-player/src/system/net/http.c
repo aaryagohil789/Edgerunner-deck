@@ -2,12 +2,19 @@
 
 #include "http.h"
 
+#include "src/system/image/miniz/miniz_tinfl.h"
 #include "src/system/net/tls.h"
 #include "src/system/core/lang.h"
 
 #include <stdarg.h>
 
+#include <ctype.h>
 #include <errno.h>
+#include <fcntl.h>
+#include <limits.h>
+#include <poll.h>
+#include <stdint.h>
+#include <time.h>
 #include <netdb.h>
 #include <pthread.h>
 #include <resolv.h>
@@ -32,11 +39,26 @@
 // clock, a missing certificate bundle -- because the point is a message worth
 // putting on the screen, not a log line.
 
+#define HTTP_URL_PATH_MAX 8192
+#define HTTP_URL_MAX (HTTP_URL_PATH_MAX + 600)
+
 static __thread char last_error[192];
+// A thread-local observer so every HTTP request a streaming producer makes
+// (dispatch, bag/SAP, FPS license, not only the media fragments) publishes its
+// socket to the same cancellation gate. Without this a track switch could not
+// interrupt an in-flight request and the cancelled producer held its segment
+// scratch alive beside the next track's.
+static __thread http_socket_cb tls_observe;
+static __thread void *tls_observe_user;
+
+void http_set_socket_observer(http_socket_cb observe, void *user) {
+	tls_observe = observe;
+	tls_observe_user = user;
+}
 
 // URL of the last hop of this thread's last successful request; see
 // http_last_final_url() in http.h.
-static __thread char last_final_url[2600];
+static __thread char last_final_url[HTTP_URL_MAX];
 
 const char *http_last_final_url(void) { return last_final_url; }
 
@@ -61,7 +83,7 @@ const char *http_last_error(void) {
 
 typedef struct {
 	char host[256];
-	char path[2048]; // always starts with '/'
+	char path[HTTP_URL_PATH_MAX]; // always starts with '/'
 	int port;
 	bool secure; // https://
 } url_t;
@@ -191,7 +213,7 @@ static void dns_follow_resolv_conf(void) {
 // A socket with both directions bounded by `timeout_secs`. The receive timeout
 // is what keeps a station that goes quiet from holding the radio thread: the
 // read comes back EAGAIN and the caller can give up.
-static int connect_to(const char *host, int port, int timeout_secs) {
+static int connect_to(const char *host, int port, int timeout_secs, http_socket_cb observe, void *user) {
 	char service[16];
 	snprintf(service, sizeof(service), "%d", port);
 
@@ -222,11 +244,62 @@ static int connect_to(const char *host, int port, int timeout_secs) {
 		setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
 		setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
 
-		if (connect(fd, a->ai_addr, a->ai_addrlen) == 0) {
+		if (observe && !observe(user, fd)) {
+			observe(user, -1);
+			close(fd);
+			fd = -1;
 			break;
+		}
+		// SO_SNDTIMEO does not bound a blocking connect on every kernel.
+		// Nonblocking connect + poll gives it a real deadline, and cancellation
+		// is checked only during setup, not on the decoder's critical path.
+		int flags = fcntl(fd, F_GETFL, 0);
+		bool connected = false, canceled = false;
+		if (flags >= 0 && fcntl(fd, F_SETFL, flags | O_NONBLOCK) == 0) {
+			int result = connect(fd, a->ai_addr, a->ai_addrlen);
+			connected = result == 0;
+			if (!connected && errno == EINPROGRESS) {
+				struct timespec start, now;
+				clock_gettime(CLOCK_MONOTONIC, &start);
+				for (;;) {
+					if (observe && !observe(user, fd)) {
+						canceled = true;
+						break;
+					}
+					clock_gettime(CLOCK_MONOTONIC, &now);
+					long elapsed = (now.tv_sec - start.tv_sec) * 1000 + (now.tv_nsec - start.tv_nsec) / 1000000;
+					long left = (long)timeout_secs * 1000 - elapsed;
+					if (left <= 0) {
+						break;
+					}
+					struct pollfd pfd = {.fd = fd, .events = POLLOUT};
+					int ready = poll(&pfd, 1, (int)(left < 100 ? left : 100));
+					if (ready > 0) {
+						int error = 0;
+						socklen_t length = sizeof(error);
+						connected = getsockopt(fd, SOL_SOCKET, SO_ERROR, &error, &length) == 0 && error == 0;
+						break;
+					}
+					if (ready < 0 && errno != EINTR) {
+						break;
+					}
+				}
+			}
+			if (fcntl(fd, F_SETFL, flags) != 0) {
+				connected = false;
+			}
+		}
+		if (connected && (!observe || observe(user, fd))) {
+			break;
+		}
+		if (observe) {
+			observe(user, -1);
 		}
 		close(fd);
 		fd = -1;
+		if (canceled) {
+			break;
+		}
 	}
 
 	freeaddrinfo(list);
@@ -249,6 +322,8 @@ static int connect_to(const char *host, int port, int timeout_secs) {
 typedef struct {
 	int fd;
 	tls_conn_t *tls; // NULL on a plain http:// connection
+	http_socket_cb observe;
+	void *observer_user;
 } conn_t;
 
 static int conn_read(conn_t *c, void *buf, size_t len) {
@@ -278,6 +353,9 @@ static bool conn_write_all(conn_t *c, const char *data, size_t len) {
 }
 
 static void conn_close(conn_t *c) {
+	if (c->observe && c->fd >= 0) {
+		c->observe(c->observer_user, -1);
+	}
 	if (c->tls) {
 		tls_free(c->tls);
 		c->tls = NULL;
@@ -292,14 +370,29 @@ static void conn_close(conn_t *c) {
 // the reason a handshake failed, which is worth carrying up: "expired
 // certificate" almost always means the device clock is wrong, and that is
 // something the user can fix.
-static bool conn_open(conn_t *c, const url_t *u, int timeout_secs, char *err, size_t err_size) {
+// Retire the published descriptor before closing it. Called on every failure
+// and success close path where an observer was used for the stream.
+static void stream_retire_fd(http_stream_t *st) {
+	if (st && st->observe && st->fd >= 0) {
+		st->observe(st->observer_user, -1);
+	}
+}
+
+static bool conn_open_observed(conn_t *c, const url_t *u, int timeout_secs, char *err, size_t err_size,
+							   http_socket_cb observe, void *user) {
+	if (!observe && tls_observe) {
+		observe = tls_observe;
+		user = tls_observe_user;
+	}
+	c->observe = observe;
+	c->observer_user = user;
 	c->fd = -1;
 	c->tls = NULL;
 	if (err && err_size) {
 		err[0] = 0;
 	}
 
-	c->fd = connect_to(u->host, u->port, timeout_secs);
+	c->fd = connect_to(u->host, u->port, timeout_secs, observe, user);
 	if (c->fd < 0) {
 		fprintf(stderr, "http: cannot reach %s:%d (%s)\n", u->host, u->port,
 				http_last_error() ? http_last_error() : "?");
@@ -316,11 +409,18 @@ static bool conn_open(conn_t *c, const url_t *u, int timeout_secs, char *err, si
 		if (err && err[0]) {
 			set_last_error("%s", err);
 		}
+		if (observe) {
+			observe(user, -1);
+		}
 		close(c->fd);
 		c->fd = -1;
 		return false;
 	}
 	return true;
+}
+
+static bool conn_open(conn_t *c, const url_t *u, int timeout_secs, char *err, size_t err_size) {
+	return conn_open_observed(c, u, timeout_secs, err, err_size, NULL, NULL);
 }
 
 // ---------------------------------------------------------------------------
@@ -331,14 +431,46 @@ static bool conn_open(conn_t *c, const url_t *u, int timeout_secs, char *err, si
 // body and is handed back in `body`/`body_len` -- with a stream there is no
 // way to put it back on the socket.
 //
+// `deadline_secs` bounds the whole header phase, not just each recv: a server
+// that accepts the connection and then trickles headers forever, or never
+// finishes them at all, must not be able to hold the read thread past it.
+// Each recv is trimmed to what remains of the deadline, and the socket's
+// receive timeout is restored to the full value before a successful return so
+// the body read keeps its own timeout.
+//
 // Returns the status code, or -1.
-static int read_headers(conn_t *c, char *headers, size_t headers_size, char *body, size_t body_size,
-						int *body_len) {
-	size_t used = 0;
-	*body_len = 0;
+//
+// How much of the header-reading deadline is left, measured from `started`,
+// trimmed onto the socket's receive timeout so no single recv can outlast the
+// overall deadline. Returns <= 0 once the deadline has passed.
+static long header_time_left_ms(const struct timespec *started, int deadline_secs, int fd) {
+    struct timespec now;
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    long left_ms = (long)deadline_secs * 1000 -
+                   (long)(now.tv_sec - started->tv_sec) * 1000 -
+                   (now.tv_nsec - started->tv_nsec) / 1000000;
+    if (left_ms > 0) {
+        struct timeval tv = { .tv_sec = left_ms / 1000, .tv_usec = (left_ms % 1000) * 1000 };
+        setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+    }
+    return left_ms;
+}
 
-	while (used + 1 < headers_size) {
-		int n = conn_read(c, headers + used, headers_size - used - 1);
+static int read_headers(conn_t *c, char *headers, size_t headers_size, char *body, size_t body_size,
+                        int *body_len, int deadline_secs) {
+    size_t used = 0;
+    bool found = false;
+    *body_len = 0;
+
+    struct timespec started;
+    clock_gettime(CLOCK_MONOTONIC, &started);
+
+    while (used + 1 < headers_size) {
+        if (header_time_left_ms(&started, deadline_secs, c->fd) <= 0) {
+            return -1; // the headers never arrived: give up instead of waiting for ever
+        }
+
+        int n = conn_read(c, headers + used, headers_size - used - 1);
 		if (n <= 0) {
 			return -1;
 		}
@@ -367,7 +499,52 @@ static int read_headers(conn_t *c, char *headers, size_t headers_size, char *bod
 		memcpy(body, headers + header_len, extra);
 		*body_len = (int)extra;
 		headers[header_len] = '\0';
+		found = true;
 		break;
+	}
+
+	// If a CDN or reverse proxy sent more than HTTP_HEADER_BUFFER bytes of
+	// Set-Cookie / CSP headers, drain up to the blank line so leftover header
+	// lines never spill into the response body.
+	if (!found && used > 0) {
+		char w0 = used >= 3 ? headers[used - 3] : '\0';
+		char w1 = used >= 2 ? headers[used - 2] : '\0';
+		char w2 = headers[used - 1];
+		size_t drained = 0;
+		char drain[4096];
+
+		while (!found && drained < 64 * 1024) {
+			if (header_time_left_ms(&started, deadline_secs, c->fd) <= 0) {
+				return -1;
+			}
+			int n = conn_read(c, drain, sizeof(drain));
+			if (n <= 0) {
+				return -1;
+			}
+			drained += (size_t)n;
+			for (int i = 0; i < n; i++) {
+				char ch = drain[i];
+				if ((w0 == '\r' && w1 == '\n' && w2 == '\r' && ch == '\n') || (w2 == '\n' && ch == '\n')) {
+					size_t extra = (size_t)(n - (i + 1));
+					if (extra > body_size) {
+						return -1;
+					}
+					if (extra > 0) {
+						memcpy(body, drain + i + 1, extra);
+					}
+					*body_len = (int)extra;
+					found = true;
+					break;
+				}
+				w0 = w1;
+				w1 = w2;
+				w2 = ch;
+			}
+		}
+	}
+
+	if (!found) {
+		return -1;
 	}
 
 	// "HTTP/1.1 200 OK", or shoutcast's own "ICY 200 OK".
@@ -375,6 +552,11 @@ static int read_headers(conn_t *c, char *headers, size_t headers_size, char *bod
 	if (!space) {
 		return -1;
 	}
+
+	// The body read reuses this socket: give it back the full receive timeout
+	// rather than what was left of the header deadline.
+	struct timeval tv = { .tv_sec = deadline_secs, .tv_usec = 0 };
+	setsockopt(c->fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
 	return atoi(space + 1);
 }
 
@@ -615,6 +797,175 @@ static void host_header_value(const url_t *u, char *out, size_t size) {
 	}
 }
 
+static bool inflate_stream_into_body(const uint8_t *src, size_t src_len, size_t *consumed_out, body_t *out, int flags) {
+	tinfl_decompressor *decomp = malloc(sizeof(*decomp));
+	uint8_t *dict = malloc(TINFL_LZ_DICT_SIZE);
+	if (!decomp || !dict) {
+		free(decomp);
+		free(dict);
+		return false;
+	}
+
+	tinfl_init(decomp);
+	size_t in_pos = 0;
+	size_t dict_ofs = 0;
+	bool ok = false;
+
+	for (;;) {
+		size_t in_bytes = src_len - in_pos;
+		size_t out_bytes = TINFL_LZ_DICT_SIZE - dict_ofs;
+		tinfl_status st =
+			tinfl_decompress(decomp, src + in_pos, &in_bytes, dict, dict + dict_ofs, &out_bytes, (mz_uint32)flags);
+		in_pos += in_bytes;
+
+		if (out_bytes > 0 && !body_append(out, (const char *)(dict + dict_ofs), out_bytes)) {
+			// Deliberate cap at caller's `limit` (same contract as read_length).
+			ok = true;
+			break;
+		}
+		dict_ofs = (dict_ofs + out_bytes) & (TINFL_LZ_DICT_SIZE - 1);
+
+		if (st == TINFL_STATUS_DONE) {
+			ok = true;
+			break;
+		}
+		if (st <= TINFL_STATUS_DONE || (in_bytes == 0 && out_bytes == 0)) {
+			ok = false;
+			break;
+		}
+	}
+
+	free(dict);
+	free(decomp);
+	if (consumed_out) {
+		*consumed_out = in_pos;
+	}
+	return ok;
+}
+
+static bool has_encoding_token(const char *value, const char *token) {
+	size_t tlen = strlen(token);
+	const char *p = value;
+	while (p && *p) {
+		while (*p == ' ' || *p == '\t' || *p == ',') {
+			p++;
+		}
+		size_t span = strcspn(p, ", \t\r\n");
+		if (span == tlen && strncasecmp(p, token, tlen) == 0) {
+			return true;
+		}
+		p += span;
+	}
+	return false;
+}
+
+// Transparently inflates Content-Encoding: gzip / x-gzip / deflate in place,
+// bounded by `b->limit`. Returns false on a corrupt compressed stream.
+static bool decode_content_encoding(const char *content_enc, body_t *b) {
+	if (!content_enc || !content_enc[0] || !b || !b->data || b->used == 0) {
+		return true;
+	}
+
+	bool is_gzip = has_encoding_token(content_enc, "gzip") || has_encoding_token(content_enc, "x-gzip");
+	bool is_deflate = !is_gzip && has_encoding_token(content_enc, "deflate");
+	if (!is_gzip && !is_deflate) {
+		return true;
+	}
+
+	const uint8_t *src = (const uint8_t *)b->data;
+	size_t raw_len = b->used;
+	body_t decoded = {.limit = b->limit};
+
+	if (is_gzip) {
+		size_t pos = 0;
+		while (pos < raw_len) {
+			if (raw_len - pos < 18 || src[pos] != 0x1f || src[pos + 1] != 0x8b || src[pos + 2] != 0x08) {
+				free(decoded.data);
+				return false;
+			}
+			uint8_t flg = src[pos + 3];
+			pos += 10;
+
+			if (flg & 0x04) { // FEXTRA
+				if (raw_len - pos < 2) {
+					free(decoded.data);
+					return false;
+				}
+				size_t xlen = (size_t)src[pos] | ((size_t)src[pos + 1] << 8);
+				pos += 2;
+				if (raw_len - pos < xlen) {
+					free(decoded.data);
+					return false;
+				}
+				pos += xlen;
+			}
+			if (flg & 0x08) { // FNAME
+				const uint8_t *nul = memchr(src + pos, 0, raw_len - pos);
+				if (!nul) {
+					free(decoded.data);
+					return false;
+				}
+				pos = (size_t)(nul - src) + 1;
+			}
+			if (flg & 0x10) { // FCOMMENT
+				const uint8_t *nul = memchr(src + pos, 0, raw_len - pos);
+				if (!nul) {
+					free(decoded.data);
+					return false;
+				}
+				pos = (size_t)(nul - src) + 1;
+			}
+			if (flg & 0x02) { // FHCRC
+				if (raw_len - pos < 2) {
+					free(decoded.data);
+					return false;
+				}
+				pos += 2;
+			}
+
+			size_t consumed = 0;
+			if (!inflate_stream_into_body(src + pos, raw_len - pos, &consumed, &decoded, 0)) {
+				free(decoded.data);
+				return false;
+			}
+			if (decoded.limit > 0 && decoded.used >= decoded.limit) {
+				break;
+			}
+			pos += consumed;
+			if (raw_len - pos < 8) {
+				free(decoded.data);
+				return false;
+			}
+			pos += 8; // CRC32 + ISIZE
+		}
+	} else {
+		// HTTP "deflate" means RFC 1950 zlib, though some servers emit raw
+		// RFC 1951 deflate; accept both.
+		size_t consumed = 0;
+		if (!inflate_stream_into_body(src, raw_len, &consumed, &decoded, TINFL_FLAG_PARSE_ZLIB_HEADER)) {
+			decoded.used = 0;
+			if (!inflate_stream_into_body(src, raw_len, &consumed, &decoded, 0)) {
+				free(decoded.data);
+				return false;
+			}
+		}
+	}
+
+	if (!decoded.data) {
+		decoded.data = calloc(1, 1);
+		if (!decoded.data) {
+			return false;
+		}
+		decoded.cap = 0;
+		decoded.used = 0;
+	}
+	decoded.data[decoded.used] = '\0';
+
+	free(b->data);
+	*b = decoded;
+	return true;
+}
+
 // One request/response, no redirect handling. `location` is filled when the
 // status is a redirect.
 static bool get_once(const url_t *u, const http_req_t *req, char **out, size_t *out_len, size_t limit,
@@ -654,24 +1005,33 @@ static bool get_once(const url_t *u, const http_req_t *req, char **out, size_t *
 				 body_len);
 	}
 
-	char request[4096];
-	int n = snprintf(request, sizeof(request),
-					 "%s %s HTTP/1.0\r\n"
+	const char *ua = req->user_agent && req->user_agent[0] ? req->user_agent : HTTP_USER_AGENT;
+	size_t extra_len = extra_headers ? strlen(extra_headers) : 0;
+	size_t req_cap = strlen(u->path) + strlen(ua) + extra_len + 1024;
+	char *request = malloc(req_cap);
+	if (!request) {
+		conn_close(&conn);
+		return false;
+	}
+	int n = snprintf(request, req_cap,
+					 "%s %s HTTP/%s\r\n"
 					 "Host: %s\r\n"
-					 "User-Agent: " HTTP_USER_AGENT "\r\n"
+					 "User-Agent: %s\r\n"
 					 "Accept: */*\r\n"
-					 "Accept-Encoding: identity\r\n"
+					 "Accept-Encoding: %s\r\n"
 					 "Connection: close\r\n"
 					 "%s"
 					 "%s"
 					 "\r\n",
-					 method, u->path, host_header, body_headers, extra_headers ? extra_headers : "");
+					 method, u->path, req->http_11 ? "1.1" : "1.0", host_header, ua,
+					 req->accept_gzip ? "gzip, deflate" : "identity", body_headers,
+					 extra_headers ? extra_headers : "");
 	// Compare the length against the buffer, not just against zero: snprintf
 	// truncates but returns what it would have written, so an over-long
-	// request would put bytes from past the end of the stack on the wire. It
-	// fits with room today; this check keeps it fitting when someone adds a
-	// longer header.
-	if (n <= 0 || (size_t)n >= sizeof(request) || !conn_write_all(&conn, request, (size_t)n)) {
+	// request would put bytes from past the end of the buffer on the wire.
+	bool wrote = n > 0 && (size_t)n < req_cap && conn_write_all(&conn, request, (size_t)n);
+	free(request);
+	if (!wrote) {
 		conn_close(&conn);
 		return false;
 	}
@@ -687,8 +1047,59 @@ static bool get_once(const url_t *u, const http_req_t *req, char **out, size_t *
 	char headers[HTTP_HEADER_BUFFER];
 	char lead[HTTP_HEADER_BUFFER];
 	int lead_len = 0;
-	int status = read_headers(&conn, headers, sizeof(headers), lead, sizeof(lead), &lead_len);
+	int status = read_headers(&conn, headers, sizeof(headers), lead, sizeof(lead), &lead_len,
+	                          timeout_secs);
 	*status_out = status;
+
+	// The session cookies a login flow is building its jar from: every
+	// Set-Cookie's name=value pair, joined so the next request can say
+	// "Cookie: ..." with the whole thing.
+	if (getenv("AMP_WIRE_DUMP") && req->collect_cookies) {
+		for (const char *l = headers; l && *l;) {
+			size_t ll = strcspn(l, "\n");
+			fprintf(stderr, "wire< %.*s\n", (int)(ll > 1 && l[ll-1] == '\r' ? ll - 1 : ll), l);
+			l += ll;
+			while (*l == '\n') {
+				l++;
+			}
+		}
+	}
+	if (req->collect_header && req->collect_header_size > 0 && req->collect_header_name &&
+		req->collect_header_name[0]) {
+		header_value(headers, req->collect_header_name, req->collect_header,
+					 req->collect_header_size);
+	}
+	if (req->collect_headers && req->collect_headers_size > 0) {
+		snprintf(req->collect_headers, req->collect_headers_size, "%s", headers);
+	}
+	if (req->collect_cookies && req->collect_cookies_size > 0) {
+		const char *line = headers;
+		while (line && *line) {
+			if (strncasecmp(line, "Set-Cookie:", 11) == 0) {
+				const char *v = line + 11;
+				while (*v == ' ' || *v == '\t') {
+					v++;
+				}
+				size_t pair = strcspn(v, ";");
+				if (pair > 0) {
+					size_t used = strlen(req->collect_cookies);
+					if (used + 3 < req->collect_cookies_size) {
+						if (used) {
+							strncat(req->collect_cookies, "; ", 2);
+							used += 2;
+						}
+						size_t room = req->collect_cookies_size - used - 1;
+						size_t take = pair < room ? pair : room;
+						strncat(req->collect_cookies, v, take);
+					}
+				}
+			}
+			line = strchr(line, '\n');
+			if (line) {
+				line++;
+			}
+		}
+	}
 
 	if (status >= 300 && status < 400) {
 		location[0] = '\0';
@@ -700,9 +1111,11 @@ static bool get_once(const url_t *u, const http_req_t *req, char **out, size_t *
 	// what to show instead of "it did not work". Callers opt in.
 	// Any 2xx is fine for callers that allow a missing body: a DELETE's
 	// success is read from the status code, and that code is 204.
-	bool ok_status = status == 200 || (req->allow_empty_body && status >= 200 && status < 300);
+	bool ok_status = status == 200 || (status == 206 && req->extra_headers &&
+									   strstr(req->extra_headers, "Range:")) ||
+					(req->allow_empty_body && status >= 200 && status < 300);
 	if (!ok_status && !(want_error_body && status >= 400 && status < 500)) {
-		fprintf(stderr, "http: %s%s -> status %d\n", u->host, u->path, status);
+		fprintf(stderr, "http: %s%.*s -> status %d\n", u->host, (int)strcspn(u->path, "?"), u->path, status);
 		// The status goes into last_error as well as the log, so that a server
 		// that answered by saying no is not reported to the caller as silence.
 		if (!last_error[0]) {
@@ -712,7 +1125,16 @@ static bool get_once(const url_t *u, const http_req_t *req, char **out, size_t *
 		return false;
 	}
 
-	body_t body = {.limit = limit};
+	char content_enc[64] = "";
+	bool compressed = header_value(headers, "Content-Encoding", content_enc, sizeof(content_enc)) &&
+					  (has_encoding_token(content_enc, "gzip") || has_encoding_token(content_enc, "x-gzip") ||
+					   has_encoding_token(content_enc, "deflate"));
+
+	size_t wire_limit = limit;
+	if (compressed && wire_limit > 0 && wire_limit < 8 * 1024 * 1024) {
+		wire_limit = 8 * 1024 * 1024;
+	}
+	body_t body = {.limit = wire_limit};
 
 	char encoding[64];
 	bool chunked = header_value(headers, "Transfer-Encoding", encoding, sizeof(encoding)) &&
@@ -734,7 +1156,7 @@ static bool get_once(const url_t *u, const http_req_t *req, char **out, size_t *
 				// Less than promised: the response is broken, not short.
 				// Delivering it anyway means half a JPEG or, worse, an audio
 				// segment with a hole in it, accepted as good and cached.
-				fprintf(stderr, "http: %s%s -> body cut short\n", u->host, u->path);
+				fprintf(stderr, "http: %s%.*s -> body cut short\n", u->host, (int)strcspn(u->path, "?"), u->path);
 				conn_close(&conn);
 				free(body.data);
 				return false;
@@ -746,7 +1168,19 @@ static bool get_once(const url_t *u, const http_req_t *req, char **out, size_t *
 
 	conn_close(&conn);
 
-	if (!body.data) {
+	if (compressed && body.data && body.used > 0) {
+		body.limit = limit;
+		if (!decode_content_encoding(content_enc, &body)) {
+			fprintf(stderr, "http: %s%.*s -> corrupt %s body\n", u->host, (int)strcspn(u->path, "?"), u->path,
+					content_enc);
+			free(body.data);
+			return false;
+		}
+	}
+
+	if (!body.data || (body.used == 0 && !req->allow_empty_body)) {
+		free(body.data);
+		body.data = NULL;
 		// An empty 200 is not an answer to anything asked here, except for
 		// callers that allow it: those get an allocated empty string rather
 		// than NULL, so the caller always free()s exactly once.
@@ -757,7 +1191,7 @@ static bool get_once(const url_t *u, const http_req_t *req, char **out, size_t *
 			}
 			body.used = 0;
 		} else {
-			fprintf(stderr, "http: %s%s -> %d with no body\n", u->host, u->path, status);
+			fprintf(stderr, "http: %s%.*s -> %d with no body\n", u->host, (int)strcspn(u->path, "?"), u->path, status);
 			return false;
 		}
 	}
@@ -795,8 +1229,11 @@ bool http_request(const char *url, const http_req_t *req, char **out, size_t *ou
 
 	clear_last_error();
 
-	char current[2600];
-	snprintf(current, sizeof(current), "%s", url);
+	char current[HTTP_URL_MAX];
+	if (snprintf(current, sizeof(current), "%s", url) >= (int)sizeof(current)) {
+		set_last_error(tr("http_bad_address"), url);
+		return false;
+	}
 
 	// The request changes hop by hop: after a redirect that changes the
 	// method, what gets re-sent is a GET with no body.
@@ -805,12 +1242,16 @@ bool http_request(const char *url, const http_req_t *req, char **out, size_t *ou
 	for (int hop = 0; hop <= HTTP_MAX_REDIRECTS; hop++) {
 		url_t u;
 		if (!url_parse(current, &u)) {
-			set_last_error(tr("http_bad_address"), current);
+			if (req->no_https_downgrade) {
+				set_last_error("subsonic_invalid_url");
+			} else {
+				set_last_error(tr("http_bad_address"), current);
+			}
 			return false;
 		}
 
 		int status = 0;
-		char location[2048] = "";
+		char location[HTTP_URL_PATH_MAX] = "";
 		char err[192] = "";
 		bool ok = get_once(&u, &hop_req, out, out_len, limit, timeout_secs, &status, location, sizeof(location), err,
 						   sizeof(err));
@@ -852,6 +1293,10 @@ bool http_request(const char *url, const http_req_t *req, char **out, size_t *ou
 		} else {
 			snprintf(current, sizeof(current), "%s", location);
 		}
+		if (req && req->no_https_downgrade && u.secure && strncasecmp(current, "http://", 7) == 0) {
+			set_last_error("subsonic_https_downgrade");
+			return false;
+		}
 	}
 	return false;
 }
@@ -868,7 +1313,7 @@ static conn_t stream_conn(http_stream_t *st) {
 }
 
 static bool stream_open_once(http_stream_t *st, const char *url, int timeout_secs, int *status_out,
-							 char *location, size_t location_size) {
+							 char *location, size_t location_size, const http_stream_options_t *options) {
 	url_t u;
 	if (!url_parse(url, &u)) {
 		return false;
@@ -876,7 +1321,13 @@ static bool stream_open_once(http_stream_t *st, const char *url, int timeout_sec
 
 	conn_t conn;
 	char err[192] = "";
-	if (!conn_open(&conn, &u, timeout_secs, err, sizeof(err))) {
+	http_socket_cb observe = options ? options->socket_cb : NULL;
+	void *observe_user = options ? options->socket_user : NULL;
+	if (!observe && tls_observe) {
+		observe = tls_observe;
+		observe_user = tls_observe_user;
+	}
+	if (!conn_open_observed(&conn, &u, timeout_secs, err, sizeof(err), observe, observe_user)) {
 		return false;
 	}
 
@@ -890,55 +1341,96 @@ static bool stream_open_once(http_stream_t *st, const char *url, int timeout_sec
 	char host_header[300];
 	host_header_value(&u, host_header, sizeof(host_header));
 
-	char request[2600];
-	int n = snprintf(request, sizeof(request),
+	const char *ua = options && options->user_agent && options->user_agent[0] ? options->user_agent : HTTP_USER_AGENT;
+	const char *extra = options && options->extra_headers ? options->extra_headers : "";
+	size_t req_cap = strlen(u.path) + strlen(ua) + strlen(extra) + 1024;
+	char *request = malloc(req_cap);
+	if (!request) {
+		conn_close(&conn);
+		return false;
+	}
+	int n = snprintf(request, req_cap,
 					 "GET %s HTTP/1.0\r\n" // 1.0: no chunking, no keep-alive to argue about
 					 "Host: %s\r\n"
-					 "User-Agent: " HTTP_USER_AGENT "\r\n"
-					 "Icy-MetaData: 1\r\n"
+					 "User-Agent: %s\r\n"
+					 "%s"
+					 "%s"
 					 "Accept: */*\r\n"
 					 "\r\n",
-					 u.path, host_header);
+					 u.path, host_header, ua, options && options->no_icy ? "" : "Icy-MetaData: 1\r\n", extra);
 	// As above: snprintf returns what it would have written, not what it did.
-	if (n <= 0 || (size_t)n >= sizeof(request) || !conn_write_all(&conn, request, (size_t)n)) {
+	bool wrote = n > 0 && (size_t)n < req_cap && conn_write_all(&conn, request, (size_t)n);
+	free(request);
+	if (!wrote) {
 		conn_close(&conn);
 		return false;
 	}
 
-	char headers[HTTP_HEADER_BUFFER];
-	int status = read_headers(&conn, headers, sizeof(headers), st->lead, sizeof(st->lead), &st->lead_len);
-	*status_out = status;
-
-	if (status >= 300 && status < 400) {
-		location[0] = '\0';
-		header_value(headers, "Location", location, location_size);
-		conn_close(&conn);
-		return false;
-	}
-	if (status != 200) {
-		conn_close(&conn);
-		return false;
-	}
-
+	// Publish the socket on the stream before reading the headers: read_headers()
+	// above has no cancellation point other than the socket itself, so
+	// http_stream_wake() from transport_stop() must be able to shut this fd
+	// down while we are still waiting for the header block. From here on the
+	// socket belongs to st: failure paths close it themselves and conn_close()
+	// is not used again (it would also free the TLS session st references).
 	st->fd = conn.fd;
 	st->tls = conn.tls;
+	st->observe = observe;
+	st->observer_user = observe_user;
+
+	char headers[HTTP_HEADER_BUFFER];
+	int status = read_headers(&conn, headers, sizeof(headers), st->lead, sizeof(st->lead), &st->lead_len,
+	                          timeout_secs);
+	*status_out = status;
+
+	if (status < 0 || status >= 300) {
+		// Give up on this connection: close the socket that now belongs to st.
+		// Retire the observer first, then TLS, then close: tls_free() writes a
+		// close-notify while the descriptor is still ours.
+		stream_retire_fd(st);
+		if (st->tls) {
+			tls_free(st->tls);
+			st->tls = NULL;
+		}
+		if (st->fd >= 0) {
+			close(st->fd);
+			st->fd = -1;
+		}
+		if (status >= 300 && status < 400) {
+			location[0] = '\0';
+			header_value(headers, "Location", location, location_size);
+		}
+		return false;
+	}
+
 	st->lead_pos = 0;
 
 	header_value(headers, "Content-Type", st->content_type, sizeof(st->content_type));
+	char transfer[128];
+	st->chunked = header_value(headers, "Transfer-Encoding", transfer, sizeof(transfer)) &&
+		strcasestr(transfer, "chunked") != NULL;
 
 	// The length, when the server states one. A radio station never does (it
 	// does not end), a downloaded file does: this is what turns an endless
 	// spinner into a progress bar.
 	char length_text[32];
-	st->content_length = header_value(headers, "Content-Length", length_text, sizeof(length_text))
-							 ? strtol(length_text, NULL, 10)
-							 : 0;
+	st->content_length64 = 0;
+	if (header_value(headers, "Content-Length", length_text, sizeof(length_text)) && isdigit((unsigned char)length_text[0])) {
+		char *end;
+		errno = 0;
+		unsigned long long length = strtoull(length_text, &end, 10);
+		while (*end == ' ' || *end == '\t') end++;
+		if (!errno && !*end) st->content_length64 = (uint64_t)length;
+	}
+	if (st->chunked) st->content_length64 = 0; // Transfer-Encoding takes precedence
+	// The fixed-RAM reader must not mistake LONG_MAX for the end of a large
+	// original on 32-bit MIPS. Keep the legacy field for existing callers.
+	st->content_length = st->content_length64 > LONG_MAX ? LONG_MAX : (long)st->content_length64;
 
 	header_value(headers, "icy-name", st->icy_name, sizeof(st->icy_name));
 	header_value(headers, "icy-genre", st->icy_genre, sizeof(st->icy_genre));
 
 	char metaint[32];
-	if (header_value(headers, "icy-metaint", metaint, sizeof(metaint))) {
+	if (!(options && options->no_icy) && header_value(headers, "icy-metaint", metaint, sizeof(metaint))) {
 		st->icy_metaint = atoi(metaint);
 		if (st->icy_metaint < 0 || st->icy_metaint > 1024 * 1024) {
 			st->icy_metaint = 0;
@@ -949,64 +1441,190 @@ static bool stream_open_once(http_stream_t *st, const char *url, int timeout_sec
 	return true;
 }
 
-bool http_stream_open(http_stream_t *st, const char *url, int timeout_secs) {
+bool http_stream_open_ex(http_stream_t *st, const char *url, int timeout_secs, const http_stream_options_t *options) {
 	if (!st || !url) {
 		return false;
 	}
 	memset(st, 0, sizeof(*st));
 	st->fd = -1;
 	clear_last_error();
+	if (options && options->status_out) {
+		*options->status_out = 0;
+	}
 
-	char current[2600];
-	snprintf(current, sizeof(current), "%s", url);
+	char *current = malloc(HTTP_URL_MAX);
+	char *location = malloc(HTTP_URL_PATH_MAX);
+	if (!current || !location) {
+		free(current);
+		free(location);
+		return false;
+	}
+	if (snprintf(current, HTTP_URL_MAX, "%s", url) >= HTTP_URL_MAX) {
+		free(current);
+		free(location);
+		set_last_error(tr("http_bad_address"), url);
+		return false;
+	}
 
 	for (int hop = 0; hop <= HTTP_MAX_REDIRECTS; hop++) {
 		int status = 0;
-		char location[2048] = "";
-		if (stream_open_once(st, current, timeout_secs, &status, location, sizeof(location))) {
+		location[0] = '\0';
+		if (stream_open_once(st, current, timeout_secs, &status, location, HTTP_URL_PATH_MAX, options)) {
+			if (options && options->status_out) {
+				*options->status_out = status;
+			}
+			snprintf(last_final_url, sizeof(last_final_url), "%s", current);
+			free(current);
+			free(location);
 			return true;
 		}
+		if (options && options->status_out) {
+			*options->status_out = status;
+		}
 		if (status < 300 || status >= 400 || !location[0]) {
+			free(current);
+			free(location);
 			return false;
 		}
 
+		url_t u;
+		if (!url_parse(current, &u)) {
+			free(current);
+			free(location);
+			return false;
+		}
+		if (options && options->no_https_downgrade && u.secure && strncasecmp(location, "http://", 7) == 0) {
+			set_last_error("subsonic_https_downgrade");
+			free(current);
+			free(location);
+			return false;
+		}
 		if (location[0] == '/') {
-			url_t u;
-			if (!url_parse(current, &u)) {
-				return false;
-			}
 			char base[512];
 			snprintf(base, sizeof(base), "%s://%s:%d", u.secure ? "https" : "http", u.host, u.port);
-			snprintf(current, sizeof(current), "%s%s", base, location);
+			snprintf(current, HTTP_URL_MAX, "%s%s", base, location);
 		} else {
-			snprintf(current, sizeof(current), "%s", location);
+			snprintf(current, HTTP_URL_MAX, "%s", location);
 		}
 	}
+	free(current);
+	free(location);
 	return false;
 }
 
-// Reads exactly `len` raw bytes (lead buffer first, then the socket).
-// Returns false if the stream ended or errored partway.
-static bool read_raw(http_stream_t *st, char *buf, int len) {
-	int got = 0;
-	while (got < len) {
-		if (st->lead_pos < st->lead_len) {
-			int take = st->lead_len - st->lead_pos;
-			if (take > len - got) {
-				take = len - got;
-			}
-			memcpy(buf + got, st->lead + st->lead_pos, (size_t)take);
-			st->lead_pos += take;
-			got += take;
-			continue;
-		}
+bool http_stream_open(http_stream_t *st, const char *url, int timeout_secs) {
+	return http_stream_open_ex(st, url, timeout_secs, NULL);
+}
 
+// Wire bytes, before transfer framing and ICY metadata. Tiny framing reads
+// refill the existing lead buffer instead of issuing recv() for every digit.
+static int stream_wire_read(http_stream_t *st, void *buf, int len) {
+	if (st->lead_pos >= st->lead_len && len <= 128) {
 		conn_t c = stream_conn(st);
-		int n = conn_read(&c, buf + got, (size_t)(len - got));
+		int n = conn_read(&c, st->lead, sizeof(st->lead));
+		if (n <= 0) {
+			return n;
+		}
+		st->lead_len = n;
+		st->lead_pos = 0;
+	}
+	if (st->lead_pos < st->lead_len) {
+		int take = st->lead_len - st->lead_pos;
+		if (take > len) {
+			take = len;
+		}
+		memcpy(buf, st->lead + st->lead_pos, (size_t)take);
+		st->lead_pos += take;
+		return take;
+	}
+	conn_t c = stream_conn(st);
+	return conn_read(&c, buf, (size_t)len);
+}
+
+enum { CHUNK_LENGTH, CHUNK_DATA, CHUNK_CRLF, CHUNK_TRAILERS };
+
+static int chunk_error(http_stream_t *st) {
+	st->chunk_failed = true;
+	errno = EPROTO;
+	return -1;
+}
+
+// Both the line and the phase persist in the stream. EAGAIN after part of a
+// chunk size, its trailing CRLF, or a trailer must not desynchronise a retry.
+static int stream_chunk_line(http_stream_t *st) {
+	for (;;) {
+		char c;
+		int n = stream_wire_read(st, &c, 1);
+		if (n < 0) return -1; // preserve errno and the partial line
+		if (!n || c == '\0' || st->chunk_line_len + 1 >= sizeof(st->chunk_line)) return chunk_error(st);
+		st->chunk_line[st->chunk_line_len++] = c;
+		if (c == '\n') {
+			if (st->chunk_line_len < 2 || st->chunk_line[st->chunk_line_len - 2] != '\r') return chunk_error(st);
+			st->chunk_line[st->chunk_line_len - 2] = '\0';
+			st->chunk_line_len = 0;
+			return 1;
+		}
+	}
+}
+
+static int stream_body_read(http_stream_t *st, void *buf, int len) {
+	if (!st->chunked) {
+		return stream_wire_read(st, buf, len);
+	}
+	if (st->chunk_failed) return chunk_error(st);
+	if (st->chunk_finished) return 0;
+	for (;;) {
+		switch (st->chunk_phase) {
+		case CHUNK_LENGTH: {
+			if (stream_chunk_line(st) < 0) return -1;
+			const char *line = st->chunk_line;
+			if (!isxdigit((unsigned char)line[0])) return chunk_error(st);
+			char *end;
+			errno = 0;
+			unsigned long long length = strtoull(line, &end, 16);
+			if (errno || end == line || (*end && *end != ';') || length > SIZE_MAX) return chunk_error(st);
+			st->chunk_remaining = (size_t)length;
+			st->chunk_phase = length ? CHUNK_DATA : CHUNK_TRAILERS;
+			break;
+		}
+		case CHUNK_DATA: {
+			int want = st->chunk_remaining < (size_t)len ? (int)st->chunk_remaining : len;
+			int n = stream_wire_read(st, buf, want);
+			if (n < 0) return -1;
+			if (!n) return chunk_error(st); // EOF inside a chunk is truncation
+			st->chunk_remaining -= (size_t)n;
+			if (!st->chunk_remaining) st->chunk_phase = CHUNK_CRLF;
+			return n;
+		}
+		case CHUNK_CRLF:
+			if (stream_chunk_line(st) < 0) return -1;
+			if (st->chunk_line[0]) return chunk_error(st);
+			st->chunk_phase = CHUNK_LENGTH;
+			break;
+		case CHUNK_TRAILERS:
+			if (stream_chunk_line(st) < 0) return -1;
+			st->chunk_trailer_bytes += strlen(st->chunk_line) + 2;
+			if (st->chunk_trailer_bytes > HTTP_HEADER_BUFFER) return chunk_error(st);
+			if (!st->chunk_line[0]) {
+				st->chunk_finished = true;
+				return 0;
+			}
+			break;
+		default:
+			return chunk_error(st);
+		}
+	}
+}
+
+// Exactly len body bytes, AFTER chunk framing. ICY reads use this too.
+static bool read_raw(http_stream_t *st, char *buf, int len) {
+	int done = 0;
+	while (done < len) {
+		int n = stream_body_read(st, buf + done, len - done);
 		if (n <= 0) {
 			return false;
 		}
-		got += n;
+		done += n;
 	}
 	return true;
 }
@@ -1079,18 +1697,7 @@ int http_stream_read(http_stream_t *st, void *buf, int len) {
 
 	// Without ICY metadata every byte on the socket is audio.
 	if (st->icy_metaint <= 0) {
-		if (st->lead_pos < st->lead_len) {
-			int take = st->lead_len - st->lead_pos;
-			if (take > len) {
-				take = len;
-			}
-			memcpy(buf, st->lead + st->lead_pos, (size_t)take);
-			st->lead_pos += take;
-			return take;
-		}
-		conn_t c = stream_conn(st);
-		int n = conn_read(&c, buf, (size_t)len);
-		return n < 0 ? -1 : n;
+		return stream_body_read(st, buf, len);
 	}
 
 	// With it, hand back at most what is left before the next metadata block.
@@ -1103,21 +1710,9 @@ int http_stream_read(http_stream_t *st, void *buf, int len) {
 
 	int want = len < st->meta_countdown ? len : st->meta_countdown;
 
-	int got = 0;
-	if (st->lead_pos < st->lead_len) {
-		got = st->lead_len - st->lead_pos;
-		if (got > want) {
-			got = want;
-		}
-		memcpy(buf, st->lead + st->lead_pos, (size_t)got);
-		st->lead_pos += got;
-	} else {
-		conn_t c = stream_conn(st);
-		int n = conn_read(&c, buf, (size_t)want);
-		if (n <= 0) {
-			return n == 0 ? 0 : -1;
-		}
-		got = n;
+	int got = stream_body_read(st, buf, want);
+	if (got <= 0) {
+		return got;
 	}
 
 	st->meta_countdown -= got;
@@ -1134,6 +1729,11 @@ void http_stream_close(http_stream_t *st) {
 	if (!st) {
 		return;
 	}
+	// Retire before any close/close-notify: a cancel arriving afterwards must
+	// never shutdown a descriptor that has been recycled for another socket.
+	stream_retire_fd(st);
+	st->observe = NULL;
+	st->observer_user = NULL;
 	// The TLS session first: it wants to write a close-notify, and it can only
 	// do that while the socket is still open.
 	if (st->tls) {

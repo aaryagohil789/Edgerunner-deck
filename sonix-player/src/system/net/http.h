@@ -3,6 +3,7 @@
 
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 
 // A very small HTTP/1.1 client.
 //
@@ -109,7 +110,54 @@ typedef struct {
 	// never NULL, so the caller always frees the same way.
 	bool allow_empty_body;
 
+	// Authenticated APIs must never send their credentials through a redirect
+	// from HTTPS down to plaintext HTTP. Defaults false for legacy radio URLs.
+	bool no_https_downgrade;
+
+	// Advertise Accept-Encoding: gzip, deflate instead of identity. Large API
+	// JSON lists compress 10-15x over Wi-Fi; http_request() inflates gzip and
+	// deflate replies either way so a proxy that compresses uninvited still
+	// works.
+	bool accept_gzip;
+
+	// Optional User-Agent override; NULL sends HTTP_USER_AGENT.
+	const char *user_agent;
+
+	// Ask the call to collect the response's Set-Cookie pairs (name=value,
+	// joined with "; ") into the caller's buffer: the login flow's session
+	// cookies ride the answers of both GrandSlam POSTs, and the token
+	// service that follows them wants the jar back verbatim. The buffer is
+	// only appended to when the call succeeds.
+	char *collect_cookies;
+	size_t collect_cookies_size;
+
+	// Speak HTTP/1.1 on the wire instead of the 1.0 the template sends. The
+	// reply still ends by Content-Length or connection close, and chunked
+	// bodies are handled either way; a caller whose peer cares about the
+	// protocol version of the request line asks for this. The GrandSlam
+	// route's edge reads the shape of a client, and every client that
+	// signs accounts in today speaks 1.1.
+	bool http_11;
+
+	// Optional single response header copy (name/value), used by the
+	// native Store sign-in for X-Set-Apple-Store-Front.
+	const char *collect_header_name;
+	char *collect_header;
+	size_t collect_header_size;
+
+	// Optional raw final-response header block, NUL terminated, for callers
+	// that need several headers at once (Android Store sign-in: AMD action/data,
+	// storefront, pod, Set-Cookie).
+	char *collect_headers;
+	size_t collect_headers_size;
+
 } http_req_t;
+
+// Called on the opening worker when a socket is created, during a pending TCP
+// connect, and with -1 BEFORE closing a failed/redirected/successful socket.
+// Return false to cancel setup.
+typedef bool (*http_socket_cb)(void *user, int fd);
+void http_set_socket_observer(http_socket_cb observe, void *user);
 
 // Like http_get_ex(), but with the method and body chosen by the caller.
 // Redirects are followed as usual; a 303, and a 301/302 on a POST, become a GET
@@ -139,7 +187,8 @@ typedef struct {
 
 	// Content-Length, or 0 when the server does not send it -- always the case
 	// for a radio station, and almost never for a downloaded file.
-	long content_length;
+	long content_length; // legacy native-long size, saturated at LONG_MAX
+	uint64_t content_length64; // exact finite size, including >2 GiB on MIPS
 
 	// Body bytes already read while parsing the headers. The first read has
 	// to hand these back before touching the socket again.
@@ -154,6 +203,16 @@ typedef struct {
 	int lead_len;
 	int lead_pos;
 
+	// A reverse proxy may chunk even an HTTP/1.0 request. These bytes are
+	// transport framing, never codec data or ICY metadata.
+	bool chunked;
+	bool chunk_finished;
+	bool chunk_failed;
+	size_t chunk_remaining;
+	int chunk_phase;
+	size_t chunk_line_len, chunk_trailer_bytes;
+	char chunk_line[256]; // retains partial framing across recv timeouts
+
 	// Where the ICY metadata counter is within the current block. Only
 	// meaningful when icy_metaint > 0.
 	int meta_countdown;
@@ -162,6 +221,14 @@ typedef struct {
 	// http_stream_read(); the caller polls it.
 	char stream_title[256];
 	bool title_changed;
+
+	// The cancellation/observer gate this stream was opened through. Kept here
+	// so http_stream_close() can retire the descriptor before closing it, and
+	// failed opens can retire it before their close path too. Without this a
+	// later cancel could shutdown() a recycled descriptor belonging to an
+	// unrelated connection.
+	http_socket_cb observe;
+	void *observer_user;
 } http_stream_t;
 
 // Connects, sends the request (asking for ICY metadata), reads the response
@@ -169,6 +236,22 @@ typedef struct {
 // https://, the host does not resolve, the connection or the TLS handshake
 // fails, or the status is not 200.
 bool http_stream_open(http_stream_t *st, const char *url, int timeout_secs);
+
+// An observer can publish fd under its own mutex so another thread can
+// shutdown (never close) it during TCP/TLS/header setup, not just once the
+// first body bytes arrive. On success the caller must unpublish fd before
+// http_stream_close. DNS itself remains the system resolver's call.
+typedef struct {
+	http_socket_cb socket_cb;
+	void *socket_user;
+	bool no_icy; // finite file, not an internet radio station
+	bool no_https_downgrade;
+	const char *user_agent;	   // NULL sends HTTP_USER_AGENT
+	const char *extra_headers; // CRLF-terminated lines, or NULL
+	int *status_out;		   // optional HTTP status code on open/failure
+} http_stream_options_t;
+bool http_stream_open_ex(http_stream_t *st, const char *url, int timeout_secs,
+						 const http_stream_options_t *options);
 
 // Reads up to `len` bytes of *audio* into buf: any ICY metadata blocks in the
 // way are consumed and parsed out, never handed to the caller. Returns the

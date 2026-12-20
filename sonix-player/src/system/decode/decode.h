@@ -43,6 +43,17 @@ typedef enum {
 	// boundaries itself. Duration and seeking have to be built here by walking
 	// the headers, because a raw stream carries no index.
 	DECODE_FORMAT_AAC_ADTS,
+	// AC-3 and E-AC-3: .ac3/.eac3/.ec3, a bare sequence of syncframes. The
+	// decoder is the vendored FFmpeg one in decode/ec3; an index built at open
+	// gives duration and seeking.
+	DECODE_FORMAT_EC3,
+	// The same codec inside MP4/M4A (sample entries `ac-3`/`ec-3`). The
+	// container supplies the sample index; each access unit is one syncframe.
+	DECODE_FORMAT_EC3_MP4,
+	// The streaming form: the Apple Music bridge emits [u32 0x80000000|len]
+	// records, each holding one EC-3 syncframe. The decoder probes the first
+	// record and carries on frame by frame.
+	DECODE_FORMAT_EC3_STREAM,
 	// Monkey's Audio: .ape files, 8 to 24 bit, every compression level. The
 	// codec is FFmpeg's, compiled in; see apedec.h.
 	DECODE_FORMAT_APE,
@@ -66,6 +77,8 @@ decoder_t *decoder_open(const char *filepath, decode_format_t format);
 // is a read of the file's headers up to the track, which a question about the
 // format does not need.
 decoder_t *decoder_open_info(const char *filepath, decode_format_t format);
+
+decode_format_t decoder_format(const decoder_t *dec);
 
 int decoder_channels(const decoder_t *dec);
 int decoder_source_bits(const decoder_t *dec); // 16 for mp3/ogg, the real depth for flac
@@ -173,6 +186,13 @@ bool decoder_grow_span(decoder_t *dec, long *done, long *total);
 // only way to know, and it is the signal on which playback pauses to rebuild
 // its reserve.
 bool decoder_take_starved(decoder_t *dec);
+
+bool decoder_is_buffered(const decoder_t *dec);
+bool decoder_wait_buffered(decoder_t *dec, bool (*abort)(void));
+bool decoder_buffered_failed(const decoder_t *dec);
+bool decoder_is_amp_stream(const decoder_t *dec);
+bool decoder_is_amp_file(const decoder_t *dec);
+void decoder_amp_set_seek_target(decoder_t *dec, uint64_t frame);
 
 void decoder_close(decoder_t *dec);
 

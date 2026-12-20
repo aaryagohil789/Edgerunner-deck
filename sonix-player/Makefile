@@ -199,9 +199,9 @@ OPUSFILE_URL_MIRROR = https://ftp.osuosl.org/pub/xiph/releases/opus/$(OPUSFILE_T
 OPUSFILE_SRC = $(CURDIR)/opusfile-$(OPUSFILE_VER)
 OPUSFILE_LIB = $(AUDIO_PREFIX)/lib/libopusfile.a
 
-WAVPACK_VER = 5.6.0
-WAVPACK_TARBALL = wavpack-$(WAVPACK_VER).tar.bz2
-WAVPACK_URL = https://www.wavpack.com/$(WAVPACK_TARBALL)
+WAVPACK_VER = 5.9.0
+WAVPACK_TARBALL = wavpack-$(WAVPACK_VER).tar.xz
+WAVPACK_URL = https://github.com/dbry/WavPack/releases/download/$(WAVPACK_VER)/$(WAVPACK_TARBALL)
 WAVPACK_URL_MIRROR = https://github.com/dbry/WavPack/releases/download/$(WAVPACK_VER)/$(WAVPACK_TARBALL)
 WAVPACK_SRC = $(CURDIR)/wavpack-$(WAVPACK_VER)
 WAVPACK_LIB = $(AUDIO_PREFIX)/lib/libwavpack.a
@@ -213,7 +213,20 @@ AUDIO_LIBS = $(OPUSFILE_LIB) $(OPUS_LIB) $(OGG_LIB) $(WAVPACK_LIB)
 
 # Source files. src/gb holds a .c as well (the miniz shell) alongside the C++
 # core, so both searches reach into it.
-APP_SRCS := $(shell find src -name '*.c')
+APP_SRCS := $(shell find src -name '*.c' -not -path 'src/system/decode/ec3/*')
+
+# Vendored minimal LGPLv2.1 AC-3/E-AC-3 fixed-point decoder (no full FFmpeg).
+EC3_DIR = src/system/decode/ec3
+EC3_SRCS := $(EC3_DIR)/ec3dec.c $(addprefix $(EC3_DIR)/ffmpeg/,\
+	ac3.c ac3_parser.c ac3dec.c ac3dec_data.c ac3dsp.c ac3tab.c \
+	bswapdsp.c compat_impl.c crc.c eac3_data.c fixed_dsp.c float_dsp.c \
+	fmtconvert.c kbdwin.c lfg.c mathtables.c md5.c parser_stub.c reverse.c tx.c \
+	tx_float.c tx_int32.c tx_stub.c vlc.c)
+EC3_HOST_OBJS = $(EC3_SRCS:src/%.c=build_host/%.o)
+EC3_TARGET_OBJS = $(EC3_SRCS:src/%.c=build_target/%.o)
+EC3_CFLAGS = -DHAVE_AV_CONFIG_H -DUSE_FIXED=1 -I$(EC3_DIR)/ffmpeg -I$(EC3_DIR)/ffmpeg/libavutil
+$(EC3_HOST_OBJS): HOST_CFLAGS += $(EC3_CFLAGS)
+$(EC3_TARGET_OBJS): TARGET_CFLAGS += $(EC3_CFLAGS)
 LVGL_SRCS = $(shell find $(LVGL_DIR)/src -type f -name '*.c')
 
 # The C++ here is the Game Boy core under src/gb/core plus its facade. Separate
@@ -224,9 +237,9 @@ HOST_LD = $(CXX)
 TARGET_LD = $(CROSS_CXX)
 
 # Object files
-HOST_OBJS = $(APP_SRCS:src/%.c=build_host/%.o) $(APP_CXX_SRCS:src/%.cpp=build_host/%.opp) \
+HOST_OBJS = $(APP_SRCS:src/%.c=build_host/%.o) $(EC3_HOST_OBJS) $(APP_CXX_SRCS:src/%.cpp=build_host/%.opp) \
 			$(LVGL_SRCS:$(LVGL_DIR)/%.c=build_host/lvgl/%.o)
-TARGET_OBJS = $(APP_SRCS:src/%.c=build_target/%.o) $(APP_CXX_SRCS:src/%.cpp=build_target/%.opp) \
+TARGET_OBJS = $(APP_SRCS:src/%.c=build_target/%.o) $(EC3_TARGET_OBJS) $(APP_CXX_SRCS:src/%.cpp=build_target/%.opp) \
 			  $(LVGL_SRCS:$(LVGL_DIR)/%.c=build_target/lvgl/%.o)
 
 .PHONY: all host target clean compile_commands.json
@@ -406,7 +419,7 @@ libs-clean:
 
 # Make sure the cross compiler is built before trying to make any of the target
 # objects with it.
-$(TARGET_OBJS): $(CROSS_CC) $(FREETYPE_PREFIX)/lib/libfreetype.a $(AUDIO_LIBS)
+$(TARGET_OBJS) $(EC3_TARGET_OBJS): $(CROSS_CC) $(FREETYPE_PREFIX)/lib/libfreetype.a $(AUDIO_LIBS)
 $(TARGET_BIN): $(FREETYPE_PREFIX)/lib/libfreetype.a $(AUDIO_LIBS)
 
 $(CROSS_CC):

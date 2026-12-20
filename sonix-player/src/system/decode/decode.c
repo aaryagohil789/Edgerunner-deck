@@ -9,11 +9,14 @@
 #include "aacdec.h"
 #include "alacdec.h"
 #include "dsd.h"
+#include "ec3/ec3dec.h"
 #include "mp4.h"
 #include "opusdec.h"
 #include "sndfile.h"
 #include "wavpackdec.h"
 #include "apedec.h"
+#include "src/system/streaming/ampstream.h"
+#include "src/system/streaming/streambridge.h"
 
 #include <fcntl.h>
 #include <math.h>
@@ -136,7 +139,62 @@ typedef struct {
 	int pcm_read;
 
 	uint64_t skip_frames; // how much to drop after a seek
+	bool buffered;
+	streambridge_t *source;
+	int duration;
 } alac_state_t;
+
+typedef struct {
+	mp4_file_t *mp4;
+	ec3dec_t *dec;
+	uint32_t frame_index;
+	uint32_t frame_total;
+	unsigned char *au;
+	uint32_t au_cap;
+	short *pcm;
+	int pcm_cap;
+	int pcm_frames;
+	int pcm_read;
+	int frame_samples;
+	uint32_t skip;
+	int eac3;
+} mp4ec3_state_t;
+
+typedef struct {
+	streambridge_t *src;
+	ec3dec_t *dec;
+	unsigned char *au;
+	uint32_t au_cap;
+	double duration;
+	short *pcm;
+	int pcm_cap;
+	int pcm_frames;
+	int pcm_read;
+	int eac3;
+	uint64_t skip_frames;
+} ec3stream_state_t;
+
+typedef struct {
+	FILE *f;
+	ec3dec_t *dec;
+	uint32_t *frame_off;
+	uint32_t *frame_cum;
+	uint32_t frame_count;
+	uint32_t frame_cap;
+	uint32_t first_offset;
+	uint32_t end_offset;
+	uint32_t max_frame;
+	uint32_t index;
+	uint32_t skip;
+	short *pcm;
+	int pcm_frames;
+	int pcm_read;
+	int pcm_cap;
+	unsigned char *frame;
+	int sample_rate;
+	int channels;
+	int eac3;
+} ec3_state_t;
 
 // ---------------------------------------------------------------------------
 // Raw AAC (ADTS)
@@ -186,6 +244,10 @@ typedef struct {
 
 	uint64_t skip_frames; // how much to drop after a seek
 	bool sized;			  // duration already rescaled to the real frame size
+	bool buffered;
+	streambridge_t *source;
+	int duration;
+	int frame_samples;
 } adts_state_t;
 
 // The rates the ADTS index can name.
@@ -560,11 +622,16 @@ struct decoder {
 		wavpackdec_t *wv;
 		apedec_t *ape;
 		adts_state_t *adts;
+		ec3_state_t *ec3;
+		mp4ec3_state_t *ec3m;
+		ec3stream_state_t *ec3s;
 	} impl;
 
 	// Non-NULL when the file was still being written at open. Closed after the
 	// decoder, which reads through it right up to the end.
 	growfile_t *growing;
+	streambridge_t *buffered;
+	ampstream_file_t *amp_file;
 
 	// One track of a CUE sheet: a window onto a file that holds a whole disc.
 	// The window is applied at this boundary rather than in each format's
@@ -701,6 +768,8 @@ static decode_format_t format_by_name(const char *filepath) {
 		return DECODE_FORMAT_APE;
 	if (has_extension(filepath, ".aac"))
 		return DECODE_FORMAT_AAC_ADTS;
+	if (has_extension(filepath, ".ac3") || has_extension(filepath, ".eac3") || has_extension(filepath, ".ec3"))
+		return DECODE_FORMAT_EC3;
 	// Last, and only if the library is really there: an unplayable extension
 	// should stay unknown rather than become a file that fails to open.
 	if (sndfile_handles(filepath) && sndfile_available())
@@ -739,7 +808,7 @@ decode_format_t decode_detect_format(const char *filepath) {
 	// Only the formats a decoder here reads are second-guessed, and only for a
 	// real path: albumart.c passes bare names, with nothing to open.
 	if (named == DECODE_FORMAT_UNKNOWN || named == DECODE_FORMAT_SNDFILE || has_extension(filepath, ".alac") ||
-		!strchr(filepath, '/')) {
+		!strchr(filepath, '/') || ampstream_owns(filepath)) {
 		return named;
 	}
 	bool by_sync = false;
@@ -775,6 +844,8 @@ long decode_file_seconds(const char *filepath) {
 }
 
 // Feeds bytes to the decoder until a frame of PCM comes out.
+static size_t buffered_read(decoder_t *dec, streambridge_t *source, void *out, size_t bytes);
+
 static bool adts_fill(decoder_t *dec) {
 	adts_state_t *s = dec->impl.adts;
 
@@ -792,7 +863,14 @@ static bool adts_fill(decoder_t *dec) {
 			if (!s->sized) {
 				int per_frame = aacdec_frame_size(s->aac);
 				if (per_frame > 0) {
-					dec->total_pcm_frames = (uint64_t)s->frame_total * (uint64_t)per_frame;
+					s->frame_samples = per_frame;
+					if (s->buffered) {
+						if (s->duration > 0 && dec->sample_rate > 0) {
+							dec->total_pcm_frames = (uint64_t)s->duration * (uint64_t)dec->sample_rate;
+						}
+					} else {
+						dec->total_pcm_frames = (uint64_t)s->frame_total * (uint64_t)per_frame;
+					}
 				}
 				s->sized = true;
 			}
@@ -813,7 +891,8 @@ static bool adts_fill(decoder_t *dec) {
 
 		// Nothing held: feed it more.
 		if (s->in_used >= s->in_have) {
-			size_t got = fread(s->in, 1, sizeof(s->in), s->f);
+			size_t got = s->buffered ? buffered_read(dec, s->source, s->in, sizeof(s->in))
+									 : fread(s->in, 1, sizeof(s->in), s->f);
 			if (got == 0) {
 				return false; // end of file
 			}
@@ -898,10 +977,70 @@ static void alac_state_free(alac_state_t *s) {
 	free(s);
 }
 
+static size_t buffered_read(decoder_t *dec, streambridge_t *source, void *out, size_t bytes) {
+	if (dec && dec->amp_file) {
+		return ampstream_file_read(dec->amp_file, out, bytes);
+	}
+	return streambridge_read(source, out, bytes);
+}
+
+static uint32_t amp_seek_be32(const unsigned char *p) {
+	return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) | ((uint32_t)p[2] << 8) | p[3];
+}
+
 // Like aac_fill(), without the priming: an ALAC frame does not depend on the
 // one before, so the first frame out is already good.
 static bool alac_fill(decoder_t *dec) {
 	alac_state_t *s = dec->impl.alac;
+
+	if (s->buffered) {
+		for (;;) {
+			unsigned char lb[4];
+			size_t got = 0;
+			while (got < 4) {
+				size_t n = buffered_read(dec, s->source, lb + got, 4 - got);
+				if (!n) {
+					return false;
+				}
+				got += n;
+			}
+			uint32_t len = amp_seek_be32(lb);
+			if (len == 0 || len > 1024u * 1024u) {
+				return false;
+			}
+			if (len > s->au_capacity) {
+				unsigned char *grown = realloc(s->au, len);
+				if (!grown) {
+					return false;
+				}
+				s->au = grown;
+				s->au_capacity = len;
+			}
+			got = 0;
+			while (got < len) {
+				size_t n = buffered_read(dec, s->source, s->au + got, len - got);
+				if (!n) {
+					return false;
+				}
+				got += n;
+			}
+			int frames = alacdec_decode(s->alac, s->au, (int)len, s->pcm, s->pcm_capacity_frames);
+			if (frames <= 0) {
+				continue;
+			}
+			s->pcm_frames = frames;
+			s->pcm_read = 0;
+			if (s->skip_frames) {
+				int drop = (s->skip_frames > (uint64_t)frames) ? frames : (int)s->skip_frames;
+				s->pcm_read = drop;
+				s->skip_frames -= (uint64_t)drop;
+				if (s->pcm_read >= s->pcm_frames) {
+					continue;
+				}
+			}
+			return true;
+		}
+	}
 
 	while (s->frame_index < s->frame_total) {
 		int len = mp4_read_audio_frame(s->mp4, s->frame_index, s->au, s->au_capacity);
@@ -2017,7 +2156,466 @@ static decoder_t *decoder_open_cue(const char *sheet_path, int track, decode_for
 	return dec;
 }
 
+static int ec3_mix_to_s16(const int16_t *pcm, int channels, int frames, const int plan[9], short *out) {
+	int fl = plan[0], fr = plan[1], fc = plan[2], bl = plan[4], br = plan[5],
+		sl = plan[6], sr = plan[7], bc = plan[8];
+	if (channels <= 2 || fl < 0 || fr < 0) {
+		int total = channels * frames;
+		for (int i = 0; i < total; i++) {
+			out[i] = pcm[i];
+		}
+		return channels;
+	}
+	const int k = 181; // 0.70703125 * 256, -3 dB
+	for (int i = 0; i < frames; i++) {
+		const int16_t *f = pcm + (size_t)i * channels;
+		int32_t l = f[fl];
+		int32_t r = f[fr];
+		if (fc >= 0) {
+			int32_t c = (f[fc] * k) >> 8;
+			l += c;
+			r += c;
+		}
+		if (bl >= 0) {
+			l += (f[bl] * k) >> 8;
+		}
+		if (br >= 0) {
+			r += (f[br] * k) >> 8;
+		}
+		if (sl >= 0) {
+			l += (f[sl] * k) >> 8;
+		}
+		if (sr >= 0) {
+			r += (f[sr] * k) >> 8;
+		}
+		if (bc >= 0) {
+			int32_t c = (f[bc] * k) >> 8;
+			l += c;
+			r += c;
+		}
+		l >>= 1;
+		r >>= 1;
+		if (l > 32767) l = 32767; else if (l < -32768) l = -32768;
+		if (r > 32767) r = 32767; else if (r < -32768) r = -32768;
+		out[i * 2] = (short)l;
+		out[i * 2 + 1] = (short)r;
+	}
+	return 2;
+}
+
+#define EC3_MAX_FRAMES 4000000u
+#define EC3_HEADER_BYTES 64
+
+static void ec3_state_free(ec3_state_t *s) {
+	if (!s) return;
+	if (s->dec) ec3dec_close(s->dec);
+	if (s->f) fclose(s->f);
+	free(s->frame_off);
+	free(s->frame_cum);
+	free(s->pcm);
+	free(s->frame);
+	free(s);
+}
+
+static uint32_t ec3_scan_one(ec3_state_t *s, uint32_t off, uint32_t total, int *first) {
+	unsigned char head[EC3_HEADER_BYTES];
+	if (off + 8 > total) return 0;
+	if (fseeko(s->f, (off_t)s->first_offset + off, SEEK_SET) != 0) return 0;
+	size_t got = fread(head, 1, sizeof(head), s->f);
+	if (got < 8) return 0;
+	if (head[0] != 0x0b || head[1] != 0x77) {
+		for (size_t i = 1; i + 1 < got; i++) {
+			if (head[i] == 0x0b && head[i + 1] == 0x77) return off + (uint32_t)i;
+		}
+		return off + (uint32_t)(got - 1);
+	}
+	ec3_info_t info;
+	if (ec3dec_probe(head, (int)got, &info) != 0) return off + 1;
+	uint32_t au_bytes = (uint32_t)info.frame_bytes;
+	// E-AC-3 7.1 / Atmos streams carry dependent substreams (strmtyp == 1, bsid > 10)
+	// immediately after the independent frame; ac3dec expects them in one packet.
+	while (off + au_bytes + 8 <= total) {
+		unsigned char dep[8];
+		if (fseeko(s->f, (off_t)s->first_offset + off + au_bytes, SEEK_SET) != 0 ||
+			fread(dep, 1, sizeof(dep), s->f) != sizeof(dep)) {
+			break;
+		}
+		if (dep[0] != 0x0b || dep[1] != 0x77) {
+			break;
+		}
+		uint8_t strmtyp = (dep[2] >> 6) & 0x03;
+		uint8_t bsid = (dep[5] >> 3) & 0x1F;
+		if (strmtyp != 1 || bsid <= 10) {
+			break;
+		}
+		uint32_t dep_bytes = ((((uint32_t)(dep[2] & 0x07) << 8) | dep[3]) + 1u) * 2u;
+		if (dep_bytes < 8 || off + au_bytes + dep_bytes > total) {
+			break;
+		}
+		au_bytes += dep_bytes;
+	}
+	if (*first) {
+		*first = 0;
+		s->eac3 = info.eac3;
+		s->sample_rate = info.sample_rate;
+		s->channels = info.channels;
+	}
+	if (s->frame_count >= EC3_MAX_FRAMES) return 0;
+	if (s->frame_count == s->frame_cap) {
+		uint32_t cap = s->frame_cap ? s->frame_cap * 2 : 1024;
+		if (cap > EC3_MAX_FRAMES) cap = EC3_MAX_FRAMES;
+		uint32_t *off2 = realloc(s->frame_off, (size_t)cap * sizeof(*off2));
+		if (!off2) return 0;
+		s->frame_off = off2;
+		uint32_t *cum2 = realloc(s->frame_cum, (size_t)cap * sizeof(*cum2));
+		if (!cum2) return 0;
+		s->frame_cum = cum2;
+		s->frame_cap = cap;
+	}
+	uint64_t total_before = s->frame_count ? (uint64_t)s->frame_cum[s->frame_count - 1] : 0;
+	uint64_t cum = total_before + (uint64_t)info.samples;
+	if (cum > UINT32_MAX) return 0;
+	s->frame_off[s->frame_count] = off;
+	s->frame_cum[s->frame_count] = (uint32_t)cum;
+	s->frame_count++;
+	if (au_bytes > s->max_frame) s->max_frame = au_bytes;
+	if (off > UINT32_MAX - au_bytes) return 0;
+	return off + au_bytes;
+}
+
+static bool ec3_open_state(decoder_t *dec, const char *filepath) {
+	ec3_state_t *s = calloc(1, sizeof(*s));
+	if (!s) return false;
+	s->f = fopen(filepath, "rb");
+	if (!s->f) { ec3_state_free(s); return false; }
+	off_t first = past_id3(s->f);
+	if (first < 0 || fseeko(s->f, 0, SEEK_END) != 0) { ec3_state_free(s); return false; }
+	off_t end = ftello(s->f);
+	if (end <= first || (uint64_t)(end - first) > UINT32_MAX) { ec3_state_free(s); return false; }
+	s->first_offset = (uint32_t)first;
+	s->end_offset = (uint32_t)(end - first);
+	uint32_t off = 0;
+	int first_frame = 1;
+	unsigned guard = 0;
+	while (off + 8 <= s->end_offset) {
+		uint32_t next = ec3_scan_one(s, off, s->end_offset, &first_frame);
+		if (next == 0 || next <= off || ++guard > EC3_MAX_FRAMES) break;
+		off = next;
+	}
+	if (s->frame_count == 0 || s->sample_rate <= 0 || s->channels <= 0) { ec3_state_free(s); return false; }
+	s->dec = ec3dec_open(s->eac3);
+	if (!s->dec) { ec3_state_free(s); return false; }
+	s->frame = malloc(s->max_frame ? s->max_frame : 4096);
+	if (!s->frame) { ec3_state_free(s); return false; }
+	dec->impl.ec3 = s;
+	dec->channels = s->channels > 2 ? 2 : s->channels;
+	dec->sample_rate = s->sample_rate;
+	dec->total_pcm_frames = s->frame_cum[s->frame_count - 1];
+	return true;
+}
+
+static bool ec3_fill(decoder_t *dec) {
+	ec3_state_t *s = dec->impl.ec3;
+	for (;;) {
+		if (s->index >= s->frame_count) return false;
+		uint32_t at = s->frame_off[s->index];
+		uint32_t next = s->index + 1 < s->frame_count ? s->frame_off[s->index + 1] : s->end_offset;
+		s->index++;
+		if (next <= at || next - at > s->max_frame + 16) continue;
+		int len = (int)(next - at);
+		if (fseeko(s->f, (off_t)s->first_offset + at, SEEK_SET) != 0 ||
+			fread(s->frame, 1, (size_t)len, s->f) != (size_t)len)
+			continue;
+		const int16_t *pcm = NULL;
+		int ch = 0, rate = 0, frames = 0;
+		if (ec3dec_decode(s->dec, s->frame, len, &pcm, &ch, &rate, &frames) < 0 || !pcm || ch <= 0 || frames <= 0)
+			continue;
+		int plan[9];
+		ec3dec_plan(s->dec, plan);
+		int out_ch = (ch > 2 && plan[0] >= 0 && plan[1] >= 0) ? 2 : ch;
+		if (out_ch != dec->channels || (rate > 0 && rate != dec->sample_rate)) continue;
+		int need = out_ch * frames;
+		if (need > s->pcm_cap) {
+			short *p = realloc(s->pcm, (size_t)need * sizeof(short));
+			if (!p) return false;
+			s->pcm = p;
+			s->pcm_cap = need;
+		}
+		ec3_mix_to_s16(pcm, ch, frames, plan, s->pcm);
+		s->pcm_frames = frames;
+		s->pcm_read = 0;
+		if (s->skip) {
+			uint32_t drop = s->skip < (uint32_t)frames ? s->skip : (uint32_t)frames;
+			s->pcm_read = (int)drop;
+			s->skip -= drop;
+		}
+		if (s->pcm_read < s->pcm_frames) return true;
+	}
+}
+
+static void mp4ec3_state_free(mp4ec3_state_t *s) {
+	if (!s) return;
+	if (s->dec) ec3dec_close(s->dec);
+	if (s->mp4) mp4_close(s->mp4);
+	free(s->au);
+	free(s->pcm);
+	free(s);
+}
+
+static bool mp4ec3_fill(decoder_t *dec) {
+	mp4ec3_state_t *s = dec->impl.ec3m;
+	for (;;) {
+		if (s->frame_index >= s->frame_total) return false;
+		int n = mp4_read_audio_frame(s->mp4, s->frame_index, s->au, s->au_cap);
+		if (n < 0) {
+			uint32_t need = (uint32_t)(-n) + 64;
+			unsigned char *grown = realloc(s->au, need);
+			if (!grown) return false;
+			s->au = grown;
+			s->au_cap = need;
+			continue;
+		}
+		s->frame_index++;
+		if (n <= 0) continue;
+		const int16_t *pcm = NULL;
+		int ch = 0, rate = 0, frames = 0;
+		if (ec3dec_decode(s->dec, s->au, n, &pcm, &ch, &rate, &frames) < 0 || !pcm || frames <= 0)
+			continue;
+		int plan[9];
+		ec3dec_plan(s->dec, plan);
+		int out_ch = (ch > 2 && plan[0] >= 0 && plan[1] >= 0) ? 2 : ch;
+		if (out_ch != dec->channels) continue;
+		int need = out_ch * frames;
+		if (need > s->pcm_cap) {
+			short *p = realloc(s->pcm, (size_t)need * sizeof(short));
+			if (!p) return false;
+			s->pcm = p;
+			s->pcm_cap = need;
+		}
+		ec3_mix_to_s16(pcm, ch, frames, plan, s->pcm);
+		s->pcm_frames = frames;
+		s->pcm_read = 0;
+		if (s->skip) {
+			uint32_t drop = s->skip < (uint32_t)frames ? s->skip : (uint32_t)frames;
+			s->pcm_read = (int)drop;
+			s->skip -= drop;
+		}
+		if (s->pcm_read < s->pcm_frames) return true;
+	}
+}
+
+static void ec3stream_state_free(ec3stream_state_t *s) {
+	if (!s) return;
+	if (s->dec) ec3dec_close(s->dec);
+	free(s->au);
+	free(s->pcm);
+	free(s);
+}
+
+static bool ec3stream_fill(decoder_t *dec) {
+	ec3stream_state_t *s = dec->impl.ec3s;
+	for (;;) {
+		unsigned char lb[4];
+		size_t got = 0;
+		while (got < 4) {
+			size_t n = buffered_read(dec, s->src, lb + got, 4 - got);
+			if (!n) return false;
+			got += n;
+		}
+		uint32_t len = amp_seek_be32(lb);
+		if (!(len & 0x80000000u)) return false;
+		len &= 0x7fffffffu;
+		if (len == 0 || len > 1024u * 1024u) return false;
+		if (len > s->au_cap) {
+			unsigned char *grown = realloc(s->au, len);
+			if (!grown) return false;
+			s->au = grown;
+			s->au_cap = len;
+		}
+		got = 0;
+		while (got < len) {
+			size_t n = buffered_read(dec, s->src, s->au + got, len - got);
+			if (!n) return false;
+			got += n;
+		}
+		const int16_t *pcm = NULL;
+		int ch = 0, rate = 0, frames = 0;
+		if (ec3dec_decode(s->dec, s->au, (int)len, &pcm, &ch, &rate, &frames) < 0 || !pcm || frames <= 0)
+			continue;
+		int plan[9];
+		ec3dec_plan(s->dec, plan);
+		int out_ch = (ch > 2 && plan[0] >= 0 && plan[1] >= 0) ? 2 : ch;
+		if (dec->channels <= 0) dec->channels = out_ch;
+		if (dec->sample_rate <= 0) dec->sample_rate = rate;
+		if (!dec->total_pcm_frames && s->duration > 0 && rate > 0)
+			dec->total_pcm_frames = (uint64_t)(s->duration * rate);
+		int need = out_ch * frames;
+		if (need > s->pcm_cap) {
+			short *p = realloc(s->pcm, (size_t)need * sizeof(short));
+			if (!p) return false;
+			s->pcm = p;
+			s->pcm_cap = need;
+		}
+		ec3_mix_to_s16(pcm, ch, frames, plan, s->pcm);
+		s->pcm_frames = frames;
+		s->pcm_read = 0;
+		if (s->skip_frames) {
+			int drop = s->skip_frames > (uint64_t)frames ? frames : (int)s->skip_frames;
+			s->pcm_read = drop;
+			s->skip_frames -= (uint64_t)drop;
+			if (s->pcm_read >= s->pcm_frames) continue;
+		}
+		return true;
+	}
+}
+
+static void release_buffered(streambridge_t *source, const char *path) {
+	if (ampstream_owns(path)) ampstream_release(source);
+}
+
+static void buffered_open_fail(streambridge_t *source, const char *path,
+							   ampstream_file_t *ampfile, const char *error) {
+	if (ampfile) ampstream_file_close(ampfile);
+	if (source) {
+		streambridge_fail(source, error);
+		release_buffered(source, path);
+	}
+}
+
+static decoder_t *decoder_open_buffered(const char *path, decode_format_t format) {
+	if (!ampstream_owns(path)) return NULL;
+	int duration = 0;
+	streambridge_t *source = ampstream_acquire(path, &duration, NULL);
+	if (!source) return NULL;
+	ampstream_info_t amp_info = {0};
+	ampstream_file_t *ampfile = NULL;
+	if (!ampstream_file_open(path, &amp_info, &ampfile)) {
+		release_buffered(source, path);
+		return NULL;
+	}
+	if (amp_info.alac) format = DECODE_FORMAT_ALAC_MP4;
+	else if (amp_info.ec3) format = DECODE_FORMAT_EC3_STREAM;
+	else format = DECODE_FORMAT_AAC_ADTS;
+
+	decoder_t *dec = calloc(1, sizeof(decoder_t));
+	if (!dec) {
+		buffered_open_fail(source, path, ampfile, "amp_out_of_memory");
+		return NULL;
+	}
+	dec->format = format;
+	dec->buffered = source;
+	dec->amp_file = ampfile;
+	snprintf(dec->path, sizeof(dec->path), "%s", path ? path : "");
+	snprintf(dec->file, sizeof(dec->file), "%s", dec->path);
+
+	switch (format) {
+	case DECODE_FORMAT_ALAC_MP4: {
+		if (amp_info.cookie_len < 24) {
+			free(dec);
+			buffered_open_fail(source, path, ampfile, "subsonic_codec_mismatch");
+			return NULL;
+		}
+		alac_state_t *s = calloc(1, sizeof(*s));
+		if (!s) {
+			free(dec);
+			buffered_open_fail(source, path, ampfile, "amp_out_of_memory");
+			return NULL;
+		}
+		s->buffered = true;
+		s->source = source;
+		s->duration = duration;
+		s->alac = alacdec_open(amp_info.cookie, amp_info.cookie_len);
+		if (!s->alac) {
+			alac_state_free(s);
+			free(dec);
+			buffered_open_fail(source, path, ampfile, "subsonic_codec_mismatch");
+			return NULL;
+		}
+		dec->impl.alac = s;
+		dec->channels = alacdec_channels(s->alac);
+		dec->sample_rate = alacdec_sample_rate(s->alac);
+		s->pcm_capacity_frames = alacdec_frame_samples(s->alac);
+		s->au_capacity = 24576;
+		s->au = malloc(s->au_capacity);
+		s->pcm = malloc((size_t)s->pcm_capacity_frames * (size_t)dec->channels * sizeof(int32_t));
+		if (!s->au || !s->pcm) {
+			alac_state_free(s);
+			free(dec);
+			buffered_open_fail(source, path, ampfile, "amp_out_of_memory");
+			return NULL;
+		}
+		if (duration > 0 && dec->sample_rate > 0)
+			dec->total_pcm_frames = (uint64_t)duration * (uint64_t)dec->sample_rate;
+		break;
+	}
+	case DECODE_FORMAT_AAC_ADTS: {
+		adts_state_t *s = calloc(1, sizeof(*s));
+		if (!s) {
+			free(dec);
+			buffered_open_fail(source, path, ampfile, "amp_out_of_memory");
+			return NULL;
+		}
+		s->buffered = true;
+		s->source = source;
+		s->duration = duration;
+		s->pcm = malloc(ADTS_PCM_CAPACITY * sizeof(short));
+		s->aac = s->pcm ? aacdec_open_adts() : NULL;
+		if (!s->aac) {
+			adts_state_free(s);
+			free(dec);
+			buffered_open_fail(source, path, ampfile, "subsonic_codec_mismatch");
+			return NULL;
+		}
+		dec->impl.adts = s;
+		if (amp_info.channels > 0) dec->channels = amp_info.channels > 2 ? 2 : amp_info.channels;
+		if (amp_info.sample_rate > 0) dec->sample_rate = amp_info.sample_rate;
+		s->frame_samples = 1024;
+		break;
+	}
+	case DECODE_FORMAT_EC3_STREAM: {
+		ec3stream_state_t *s = calloc(1, sizeof(*s));
+		if (!s) {
+			free(dec);
+			buffered_open_fail(source, path, ampfile, "amp_out_of_memory");
+			return NULL;
+		}
+		s->src = source;
+		s->duration = duration;
+		s->eac3 = amp_info.eac3 ? 1 : 0;
+		s->dec = ec3dec_open(s->eac3);
+		if (!s->dec) {
+			ec3stream_state_free(s);
+			free(dec);
+			buffered_open_fail(source, path, ampfile, "subsonic_codec_mismatch");
+			return NULL;
+		}
+		dec->impl.ec3s = s;
+		dec->channels = amp_info.channels > 2 ? 2 : (amp_info.channels > 0 ? amp_info.channels : 2);
+		dec->sample_rate = amp_info.sample_rate;
+		if (duration > 0 && dec->sample_rate > 0)
+			dec->total_pcm_frames = (uint64_t)duration * (uint64_t)dec->sample_rate;
+		break;
+	}
+	default:
+		free(dec);
+		buffered_open_fail(source, path, ampfile, "subsonic_codec_mismatch");
+		return NULL;
+	}
+	return dec;
+}
+
+bool decoder_is_amp_file(const decoder_t *dec) { return dec && dec->amp_file != NULL; }
+
+void decoder_amp_set_seek_target(decoder_t *dec, uint64_t frame) {
+	if (dec && dec->amp_file) {
+		ampstream_file_set_seek_target(dec->amp_file, frame);
+	}
+}
+
 decoder_t *decoder_open(const char *filepath, decode_format_t format) {
+	if (ampstream_owns(filepath)) {
+		return decoder_open_buffered(filepath, format);
+	}
 	char sheet[512];
 	int track = cue_split_path(filepath, sheet, sizeof(sheet));
 	if (track > 0) {
@@ -2249,6 +2847,13 @@ static decoder_t *decoder_open_file(const char *filepath, decode_format_t format
 		dec->total_pcm_frames = apedec_total_frames(dec->impl.ape);
 		break;
 
+	case DECODE_FORMAT_EC3:
+		if (!ec3_open_state(dec, filepath)) {
+			free(dec);
+			return NULL;
+		}
+		break;
+
 	case DECODE_FORMAT_AAC_MP4: {
 		// The container is opened before deciding which decoder to build: .m4a
 		// and .m4b can hold either AAC or ALAC, and the sample entry is the
@@ -2262,8 +2867,60 @@ static decoder_t *decoder_open_file(const char *filepath, decode_format_t format
 
 		int cfg_len = 0;
 		const unsigned char *cfg = mp4_audio_config(mp4, &cfg_len);
+		mp4_codec_t codec = mp4_audio_codec(mp4);
 
-		if (mp4_audio_codec(mp4) == MP4_CODEC_ALAC) {
+		if (codec == MP4_CODEC_AC3 || codec == MP4_CODEC_EAC3) {
+			mp4ec3_state_t *s = calloc(1, sizeof(*s));
+			if (!s) {
+				mp4_close(mp4);
+				free(dec);
+				return NULL;
+			}
+			s->mp4 = mp4;
+			s->frame_total = mp4_audio_frame_count(mp4);
+			s->au_cap = 8192;
+			s->au = malloc(s->au_cap);
+			if (!s->au || s->frame_total == 0) {
+				mp4ec3_state_free(s);
+				free(dec);
+				return NULL;
+			}
+			int first = mp4_read_audio_frame(mp4, 0, s->au, s->au_cap);
+			if (first < 0) {
+				uint32_t need = (uint32_t)(-first) + 64;
+				unsigned char *grown = realloc(s->au, need);
+				if (!grown) {
+					mp4ec3_state_free(s);
+					free(dec);
+					return NULL;
+				}
+				s->au = grown;
+				s->au_cap = need;
+				first = mp4_read_audio_frame(mp4, 0, s->au, s->au_cap);
+			}
+			ec3_info_t info;
+			if (first <= 0 || ec3dec_probe(s->au, first, &info) != 0) {
+				mp4ec3_state_free(s);
+				free(dec);
+				return NULL;
+			}
+			s->dec = ec3dec_open(info.eac3);
+			if (!s->dec) {
+				mp4ec3_state_free(s);
+				free(dec);
+				return NULL;
+			}
+			s->eac3 = info.eac3;
+			s->frame_samples = info.samples;
+			dec->format = DECODE_FORMAT_EC3_MP4;
+			dec->impl.ec3m = s;
+			dec->channels = info.channels > 2 ? 2 : info.channels;
+			dec->sample_rate = info.sample_rate;
+			dec->total_pcm_frames = (uint64_t)s->frame_total * (uint64_t)info.samples;
+			break;
+		}
+
+		if (codec == MP4_CODEC_ALAC) {
 			alac_state_t *s = calloc(1, sizeof(*s));
 			if (!s) {
 				mp4_close(mp4);
@@ -2427,6 +3084,9 @@ bool decoder_is_lossy(const decoder_t *dec) {
 	case DECODE_FORMAT_AAC_MP4:
 	case DECODE_FORMAT_AAC_ADTS:
 	case DECODE_FORMAT_OPUS:
+	case DECODE_FORMAT_EC3:
+	case DECODE_FORMAT_EC3_MP4:
+	case DECODE_FORMAT_EC3_STREAM:
 		return true;
 	default:
 		return false;
@@ -2457,6 +3117,12 @@ const char *decoder_codec_name(const decoder_t *dec) {
 		return "WavPack";
 	case DECODE_FORMAT_APE:
 		return "APE";
+	case DECODE_FORMAT_EC3:
+		return dec->impl.ec3 && dec->impl.ec3->eac3 ? "E-AC-3" : "AC-3";
+	case DECODE_FORMAT_EC3_MP4:
+		return dec->impl.ec3m && dec->impl.ec3m->eac3 ? "E-AC-3" : "AC-3";
+	case DECODE_FORMAT_EC3_STREAM:
+		return dec->impl.ec3s && dec->impl.ec3s->eac3 ? "E-AC-3" : "AC-3";
 	default:
 		// DSD has a line of its own (DSD64/DoP), and for the libsndfile
 		// formats the right name is the container's, i.e. the extension: say
@@ -2480,6 +3146,10 @@ bool decoder_dsd_to_pcm(decoder_t *dec) {
 
 int decoder_dsd_multiple(const decoder_t *dec) {
 	return (dec && dec->format == DECODE_FORMAT_DSD) ? dsd_multiple(dec->impl.dsd) : 0;
+}
+
+decode_format_t decoder_format(const decoder_t *dec) {
+	return dec ? dec->format : DECODE_FORMAT_UNKNOWN;
 }
 
 int decoder_sample_rate(const decoder_t *dec) { return dec->sample_rate; }
@@ -2559,6 +3229,57 @@ static uint64_t decoder_read_s16_inner(decoder_t *dec, uint64_t frame_count, sho
 
 	case DECODE_FORMAT_APE:
 		return apedec_read_s16(dec->impl.ape, frame_count, pBuffer);
+
+	case DECODE_FORMAT_EC3: {
+		ec3_state_t *s = dec->impl.ec3;
+		uint64_t written = 0;
+		while (written < frame_count) {
+			if (s->pcm_read >= s->pcm_frames && !ec3_fill(dec)) break;
+			uint64_t available = (uint64_t)(s->pcm_frames - s->pcm_read);
+			uint64_t take = frame_count - written;
+			if (take > available) take = available;
+			memcpy(pBuffer + written * (uint64_t)dec->channels,
+				   s->pcm + (size_t)s->pcm_read * dec->channels,
+				   (size_t)take * dec->channels * sizeof(short));
+			s->pcm_read += (int)take;
+			written += take;
+		}
+		return written;
+	}
+
+	case DECODE_FORMAT_EC3_MP4: {
+		mp4ec3_state_t *s = dec->impl.ec3m;
+		uint64_t written = 0;
+		while (written < frame_count) {
+			if (s->pcm_read >= s->pcm_frames && !mp4ec3_fill(dec)) break;
+			uint64_t available = (uint64_t)(s->pcm_frames - s->pcm_read);
+			uint64_t take = frame_count - written;
+			if (take > available) take = available;
+			memcpy(pBuffer + written * (uint64_t)dec->channels,
+				   s->pcm + (size_t)s->pcm_read * dec->channels,
+				   (size_t)take * dec->channels * sizeof(short));
+			s->pcm_read += (int)take;
+			written += take;
+		}
+		return written;
+	}
+
+	case DECODE_FORMAT_EC3_STREAM: {
+		ec3stream_state_t *s = dec->impl.ec3s;
+		uint64_t written = 0;
+		while (written < frame_count) {
+			if (s->pcm_read >= s->pcm_frames && !ec3stream_fill(dec)) break;
+			uint64_t available = (uint64_t)(s->pcm_frames - s->pcm_read);
+			uint64_t take = frame_count - written;
+			if (take > available) take = available;
+			memcpy(pBuffer + written * (uint64_t)dec->channels,
+				   s->pcm + (size_t)s->pcm_read * dec->channels,
+				   (size_t)take * dec->channels * sizeof(short));
+			s->pcm_read += (int)take;
+			written += take;
+		}
+		return written;
+	}
 
 	case DECODE_FORMAT_ALAC_MP4: {
 		// The samples are already left-justified in 32 bits: they are narrowed
@@ -2701,6 +3422,13 @@ uint64_t decoder_seekable_limit(decoder_t *dec) {
 	if (!dec || dec->total_pcm_frames == 0) {
 		return 0;
 	}
+	if (dec->amp_file) {
+		uint64_t produced = ampstream_file_produced_frames(dec->amp_file);
+		return produced > dec->total_pcm_frames ? dec->total_pcm_frames : produced;
+	}
+	if (dec->buffered) {
+		return 0;
+	}
 	if (!dec->growing) {
 		return dec->total_pcm_frames;
 	}
@@ -2718,7 +3446,13 @@ uint64_t decoder_seekable_limit(decoder_t *dec) {
 }
 
 bool decoder_is_growing(const decoder_t *dec) {
-	if (!dec || !dec->growing) {
+	if (!dec) {
+		return false;
+	}
+	if (dec->amp_file) {
+		return ampstream_file_is_growing(dec->amp_file);
+	}
+	if (!dec->growing) {
 		return false;
 	}
 	// `growing` stays attached even once the download has finished: what
@@ -2728,20 +3462,186 @@ bool decoder_is_growing(const decoder_t *dec) {
 }
 
 bool decoder_grow_span(decoder_t *dec, long *done, long *total) {
-	if (!dec || !dec->growing) {
+	if (!dec) {
+		return false;
+	}
+	if (dec->amp_file) {
+		return ampstream_file_span(dec->amp_file, done, total);
+	}
+	if (!dec->growing) {
 		return false;
 	}
 	return growfile_span(dec->growing, done, total);
 }
 
 bool decoder_take_starved(decoder_t *dec) {
-	if (!dec || !dec->growing) {
+	if (!dec) {
+		return false;
+	}
+	if (dec->amp_file) {
+		return ampstream_file_take_starved(dec->amp_file);
+	}
+	if (!dec->growing) {
 		return false;
 	}
 	return growfile_take_starved(dec->growing);
 }
 
+bool decoder_is_buffered(const decoder_t *dec) { return dec && dec->buffered; }
+
+bool decoder_wait_buffered(decoder_t *dec, bool (*abort)(void)) {
+	if (!dec || !dec->buffered) return true;
+	if (dec->amp_file) {
+		(void)abort;
+		return true;
+	}
+	return streambridge_wait_decode(dec->buffered, abort);
+}
+
+bool decoder_buffered_failed(const decoder_t *dec) {
+	if (!dec || !dec->buffered) return false;
+	if (dec->amp_file) return ampstream_file_failed(dec->amp_file);
+	return streambridge_failed(dec->buffered);
+}
+
+bool decoder_is_amp_stream(const decoder_t *dec) { return dec && dec->amp_file != NULL; }
+
+static bool amp_seek_read(decoder_t *dec, void *out, size_t bytes) {
+	unsigned char *p = out;
+	size_t got = 0;
+	while (got < bytes) {
+		size_t n = ampstream_file_read(dec->amp_file, p + got, bytes - got);
+		if (n == 0) return false;
+		got += n;
+	}
+	return true;
+}
+
+static uint64_t amp_seek_clamp(decoder_t *dec, uint64_t frame) {
+	if (dec->total_pcm_frames && frame >= dec->total_pcm_frames) {
+		frame = dec->total_pcm_frames - 1;
+	}
+	return frame;
+}
+
+static int amp_seek_alac(decoder_t *dec, uint64_t frame) {
+	alac_state_t *s = dec->impl.alac;
+	if (!s || !s->buffered) return 0;
+	uint32_t per = s->pcm_capacity_frames > 0 ? (uint32_t)s->pcm_capacity_frames : (uint32_t)alacdec_frame_samples(s->alac);
+	if (per == 0) return 0;
+	uint64_t target = amp_seek_clamp(dec, frame);
+	ampstream_seek_point_t hint = {0, 0};
+	if (!ampstream_file_seek_hint(dec->amp_file, target, &hint) || hint.frame > target) {
+		hint.frame = 0; hint.offset = 0;
+	}
+	if (!ampstream_file_seek_payload(dec->amp_file, hint.offset)) return 0;
+	uint64_t skip = target - hint.frame;
+	uint64_t records = skip / per;
+	uint64_t drop = skip % per;
+	long pos = hint.offset;
+	for (uint64_t i = 0; i < records; i++) {
+		unsigned char lb[4];
+		if (!amp_seek_read(dec, lb, 4)) return 0;
+		uint32_t len = amp_seek_be32(lb);
+		if (len == 0 || len > 1024u * 1024u) return 0;
+		pos += 4 + (long)len;
+		if (!ampstream_file_seek_payload(dec->amp_file, pos)) return 0;
+	}
+	s->pcm_frames = 0; s->pcm_read = 0; s->skip_frames = drop;
+	return 1;
+}
+
+static int amp_seek_adts(decoder_t *dec, uint64_t frame) {
+	adts_state_t *s = dec->impl.adts;
+	if (!s) return 0;
+	int per = s->frame_samples > 0 ? s->frame_samples : aacdec_frame_size(s->aac);
+	if (per <= 0) per = 1024;
+	uint64_t target = amp_seek_clamp(dec, frame);
+	ampstream_seek_point_t hint = {0, 0};
+	if (!ampstream_file_seek_hint(dec->amp_file, target, &hint) || hint.frame > target) {
+		hint.frame = 0; hint.offset = 0;
+	}
+	uint64_t delta = target - hint.frame;
+	uint64_t start_delta = (delta >= (uint64_t)per * ADTS_SEEK_RUNUP) ? (delta - (uint64_t)per * ADTS_SEEK_RUNUP) : 0;
+	uint64_t records = start_delta / (uint64_t)per;
+	uint64_t drop = delta - records * (uint64_t)per;
+	if (!ampstream_file_seek_payload(dec->amp_file, hint.offset)) return 0;
+	long pos = hint.offset;
+	for (uint64_t i = 0; i < records; i++) {
+		unsigned char h[ADTS_HEADER_BYTES];
+		if (!amp_seek_read(dec, h, sizeof(h))) return 0;
+		int len = adts_frame_length(h);
+		if (len <= 0) return 0;
+		pos += len;
+		if (!ampstream_file_seek_payload(dec->amp_file, pos)) return 0;
+	}
+	s->in_have = 0; s->in_used = 0; s->pcm_frames = 0; s->pcm_read = 0; s->skip_frames = drop;
+	aacdec_flush(s->aac);
+	return 1;
+}
+
+static int amp_seek_ec3(decoder_t *dec, uint64_t frame) {
+	ec3stream_state_t *s = dec->impl.ec3s;
+	if (!s) return 0;
+	uint64_t target = amp_seek_clamp(dec, frame);
+	ampstream_seek_point_t hint = {0, 0};
+	if (!ampstream_file_seek_hint(dec->amp_file, target, &hint) || hint.frame > target) {
+		hint.frame = 0; hint.offset = 0;
+	}
+	if (!ampstream_file_seek_payload(dec->amp_file, hint.offset)) return 0;
+	const uint64_t runup = 16;
+	typedef struct { long offset; uint64_t frame; } ec3_rec_t;
+	ec3_rec_t ring[17];
+	uint64_t ring_n = 0;
+	uint64_t cur = hint.frame;
+	for (;;) {
+		long rec_off = ampstream_file_tell_payload(dec->amp_file);
+		if (rec_off < 0) return 0;
+		unsigned char lb[4];
+		if (!amp_seek_read(dec, lb, 4)) return 0;
+		uint32_t len = amp_seek_be32(lb);
+		if (!(len & 0x80000000u)) return 0;
+		len &= 0x7fffffffu;
+		if (len == 0 || len > 1024u * 1024u) return 0;
+		if (len > s->au_cap) {
+			unsigned char *grown = realloc(s->au, len);
+			if (!grown) return 0;
+			s->au = grown; s->au_cap = len;
+		}
+		if (!amp_seek_read(dec, s->au, len)) return 0;
+		ec3_info_t info;
+		if (ec3dec_probe(s->au, (int)len, &info) != 0 || info.samples <= 0) return 0;
+		if (ring_n < runup + 1) ring[ring_n++] = (ec3_rec_t){rec_off, cur};
+		else { memmove(&ring[0], &ring[1], (size_t)runup * sizeof(ring[0])); ring[runup] = (ec3_rec_t){rec_off, cur}; }
+		uint64_t next = cur + (uint64_t)info.samples;
+		if (target < next) {
+			ec3_rec_t start = ring[0];
+			uint64_t drop = target - start.frame;
+			if (!ampstream_file_seek_payload(dec->amp_file, start.offset)) return 0;
+			if (s->dec) { ec3dec_close(s->dec); s->dec = NULL; }
+			s->dec = ec3dec_open(s->eac3);
+			if (!s->dec) return 0;
+			s->pcm_frames = 0; s->pcm_read = 0; s->skip_frames = drop;
+			return 1;
+		}
+		cur = next;
+	}
+}
+
+static int amp_seek_to_frame(decoder_t *dec, uint64_t frame_index) {
+	switch (dec->format) {
+	case DECODE_FORMAT_ALAC_MP4: return amp_seek_alac(dec, frame_index);
+	case DECODE_FORMAT_AAC_ADTS: return amp_seek_adts(dec, frame_index);
+	case DECODE_FORMAT_EC3_STREAM: return amp_seek_ec3(dec, frame_index);
+	default: return 0;
+	}
+}
+
 int decoder_seek_to_frame(decoder_t *dec, uint64_t frame_index) {
+	if (dec && dec->buffered) {
+		if (!dec->amp_file) return 0;
+		return amp_seek_to_frame(dec, frame_index);
+	}
 	if (!dec)
 		return 0;
 
@@ -2831,6 +3731,41 @@ int decoder_seek_to_frame(decoder_t *dec, uint64_t frame_index) {
 
 	case DECODE_FORMAT_APE:
 		return apedec_seek(dec->impl.ape, frame_index) ? 1 : 0;
+
+	case DECODE_FORMAT_EC3: {
+		ec3_state_t *s = dec->impl.ec3;
+		if (!s || s->frame_count == 0) return 0;
+		uint64_t target = frame_index;
+		if (target >= dec->total_pcm_frames) target = dec->total_pcm_frames ? dec->total_pcm_frames - 1 : 0;
+		uint32_t lo = 0, hi = s->frame_count;
+		while (lo < hi) {
+			uint32_t mid = lo + (hi - lo) / 2;
+			if ((uint64_t)s->frame_cum[mid] <= target) lo = mid + 1; else hi = mid;
+		}
+		uint32_t first = lo < s->frame_count ? lo : s->frame_count - 1;
+		uint32_t start = first > 16 ? first - 16 : 0;
+		uint64_t before = start ? (uint64_t)s->frame_cum[start - 1] : 0;
+		s->index = start; s->pcm_frames = 0; s->pcm_read = 0;
+		s->skip = target > before ? (uint32_t)(target - before) : 0;
+		return 1;
+	}
+
+	case DECODE_FORMAT_EC3_MP4: {
+		mp4ec3_state_t *s = dec->impl.ec3m;
+		if (!s || s->frame_total == 0 || dec->sample_rate <= 0) return 0;
+		uint64_t target = frame_index;
+		if (target >= dec->total_pcm_frames) target = dec->total_pcm_frames ? dec->total_pcm_frames - 1 : 0;
+		double secs = (double)target / (double)dec->sample_rate;
+		uint32_t at = mp4_frame_at_time(s->mp4, secs);
+		if (at >= s->frame_total) at = s->frame_total - 1;
+		uint32_t start = at > 16 ? at - 16 : 0;
+		double start_sec = mp4_frame_time(s->mp4, start);
+		uint64_t start_frame = start_sec > 0 ? (uint64_t)(start_sec * (double)dec->sample_rate + 0.5)
+											 : (uint64_t)start * (uint64_t)s->frame_samples;
+		s->frame_index = start; s->pcm_frames = 0; s->pcm_read = 0;
+		s->skip = target > start_frame ? (uint32_t)(target - start_frame) : 0;
+		return 1;
+	}
 
 	case DECODE_FORMAT_ALAC_MP4: {
 		alac_state_t *s = dec->impl.alac;
@@ -2971,6 +3906,15 @@ void decoder_close(decoder_t *dec) {
 	case DECODE_FORMAT_APE:
 		apedec_close(dec->impl.ape);
 		break;
+	case DECODE_FORMAT_EC3:
+		ec3_state_free(dec->impl.ec3);
+		break;
+	case DECODE_FORMAT_EC3_MP4:
+		mp4ec3_state_free(dec->impl.ec3m);
+		break;
+	case DECODE_FORMAT_EC3_STREAM:
+		ec3stream_state_free(dec->impl.ec3s);
+		break;
 	case DECODE_FORMAT_DSD:
 		dsd_close(dec->impl.dsd);
 		break;
@@ -2981,6 +3925,13 @@ void decoder_close(decoder_t *dec) {
 		break;
 	}
 
+	if (dec->amp_file) {
+		ampstream_file_close(dec->amp_file);
+		dec->amp_file = NULL;
+	}
 	growfile_close(growing);
+	if (dec->buffered) {
+		release_buffered(dec->buffered, dec->path);
+	}
 	free(dec);
 }

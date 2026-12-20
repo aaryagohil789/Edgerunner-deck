@@ -4,6 +4,7 @@
 #include "src/system/decode/decode.h"
 #include "src/system/decode/growfile.h"
 #include "src/system/decode/sndfile.h"
+#include "src/system/streaming/ampstream.h"
 #include "src/system/audio/replaygain.h"
 #include "src/system/audio/speed.h"
 #include "src/system/audio/swvolume.h"
@@ -3169,7 +3170,7 @@ static int bluetooth_decimation(int sample_rate, int channels, int out_bits, boo
 
 static void play_decoded_file(const char *filepath, decode_format_t format) {
 	decoder_t *dec = decoder_open(filepath, format);
-	if (!dec) {
+	if (!dec && !ampstream_owns(filepath)) {
 		// A busy card (a cover decoding, the library scanning) can make the
 		// first open fail transiently; one more try costs nothing and saves
 		// the track.
@@ -3251,6 +3252,14 @@ static void play_decoded_file(const char *filepath, decode_format_t format) {
 	if (decim_factor > 1) {
 		fprintf(stderr, "audio: the %d Hz track is decimated by %d to %d Hz before the effects, for the headphones\n",
 				sample_rate, decim_factor, out_rate);
+	}
+
+	// RAM-streamed tracks (Apple Music) can wait seconds for their next
+	// source to prime. Keeping the previous PCM open across that wait lets
+	// it underrun in the Ingenic driver.
+	bool streamed_track = ampstream_owns(filepath);
+	if (streamed_track && gapless_holding()) {
+		gapless_release();
 	}
 
 	pthread_mutex_lock(&audio_mutex);
@@ -3392,6 +3401,12 @@ static void play_decoded_file(const char *filepath, decode_format_t format) {
 			if (target_frame > total_frames) {
 				target_frame = total_frames;
 			}
+			if (decoder_is_amp_file(dec)) {
+				// Apple Music's producer is paced to stay a few seconds ahead
+				// for Bluetooth stability. A seek beyond that window needs it to
+				// run flat out until the target record has been written.
+				decoder_amp_set_seek_target(dec, target_frame);
+			}
 
 			// The requested point may not have downloaded yet. Clamping the
 			// request to where the download has reached would mean asking for
@@ -3454,6 +3469,9 @@ static void play_decoded_file(const char *filepath, decode_format_t format) {
 				if (decoder_seek_to_frame(dec, was_at)) {
 					target_frame = was_at;
 				}
+			}
+			if (decoder_is_amp_file(dec)) {
+				decoder_amp_set_seek_target(dec, 0); // normal pacing resumes
 			}
 			// What it is holding belongs to the part of the book just left.
 			speed_reset(stretch);
@@ -3644,6 +3662,12 @@ static void play_decoded_file(const char *filepath, decode_format_t format) {
 			rebuffer_if_starved(dec, sample_rate, bytes_played / (uint64_t)frame_bytes);
 		}
 
+		// A RAM stream is replenished only by its producer. Rebuffer before
+		// entering a codec, so pause/stop can interrupt without faking codec EOF.
+		if (!decoder_wait_buffered(dec, playback_reader_should_abort) && playback_reader_should_abort()) {
+			continue;
+		}
+
 		// How many frames came out (what goes to the card) and how many went
 		// in (what the position in the track advances by). The two are the
 		// same at normal speed, and deliberately not at any other.
@@ -3785,7 +3809,8 @@ static void play_decoded_file(const char *filepath, decode_format_t format) {
 			// not downloaded yet -- is truncated in turn.
 			uint64_t declared = decoder_total_pcm_frames(dec);
 			uint64_t reached = (uint64_t)(bytes_played / frame_bytes);
-			bool cut_short = declared > 0 && sample_rate > 0 && reached + (uint64_t)sample_rate < declared;
+			bool cut_short = decoder_buffered_failed(dec) ||
+				(declared > 0 && sample_rate > 0 && reached + (uint64_t)sample_rate < declared);
 
 			pthread_mutex_lock(&audio_mutex);
 			bool natural_end = audio_command != AUDIO_CMD_STOP && !play_request && !cut_short;
@@ -3963,7 +3988,8 @@ static void play_file(const char *filepath) {
 	// previous track, its queue still playing. If the route changed (headphones
 	// plugged in between the two tracks) that PCM must be closed before the
 	// codec is reprogrammed, not after.
-	if (gapless_holding() && alsa_output_key() != held_route) {
+	bool streamed_input = ampstream_owns(filepath);
+	if (gapless_holding() && (streamed_input || alsa_output_key() != held_route)) {
 		gapless_release();
 	}
 	// Before the route is written, not only before the PCM is opened: writing
@@ -4116,6 +4142,9 @@ int audio_init(void) {
 }
 
 int audio_play(const char *filepath) {
+	if (!ampstream_owns(filepath)) {
+		ampstream_cancel();
+	}
 	fprintf(stderr, "audio[%ld]: play requested '%s'\n", log_ms(), filepath);
 
 	// NO route write here: this runs on the UI thread while the previous
