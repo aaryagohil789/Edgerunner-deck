@@ -1,4 +1,5 @@
 #include "gridpage.h"
+#include "cyberpunk_bg.h"
 
 #include <stdlib.h>
 
@@ -127,6 +128,8 @@ void gridpage_set_entries(lv_obj_t *grid, gui_config_t *cfg, const grid_entry_t 
 lv_obj_t *gridpage_build(lv_obj_t *screen, gui_config_t *cfg, const grid_entry_t *entries, int count, int columns,
 						 int rows, bool clear_corner_buttons) {
 	lv_obj_add_style(screen, &theme_style_screen, 0);
+    lv_obj_set_style_bg_image_src(screen, &cyberpunk_bg, 0);
+    lv_obj_set_style_bg_image_opa(screen, LV_OPA_COVER, 0);
 
 	int top = clear_corner_buttons ? settingsrow_content_top(cfg) : cfg->top_bar_height;
 
