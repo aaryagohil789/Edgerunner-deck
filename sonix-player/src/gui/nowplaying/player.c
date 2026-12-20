@@ -1,4 +1,5 @@
 #include "player.h"
+#include "nowplaying_bg.h"
 
 #include <pthread.h>
 #include <stdint.h>
@@ -965,33 +966,26 @@ static void set_over_cover(bool on) {
 		if (!text_objs[i]) {
 			continue;
 		}
-		if (on) {
-			lv_obj_set_style_text_color(text_objs[i], lv_color_white(), 0);
-		} else {
-			lv_obj_remove_local_style_prop(text_objs[i], LV_STYLE_TEXT_COLOR, 0);
-		}
+		lv_color_t c = (text_objs[i] == song_title_label)
+			? lv_color_hex(0xE6FF00)  // Acid Yellow title
+			: lv_color_hex(0x00F0FF); // Electric Cyan timestamps
+		lv_obj_set_style_text_color(text_objs[i], c, 0);
 	}
 	for (size_t i = 0; i < sizeof(dim_objs) / sizeof(dim_objs[0]); i++) {
 		if (!dim_objs[i]) {
 			continue;
 		}
-		if (on) {
-			lv_obj_set_style_text_color(dim_objs[i], lv_color_make(200, 200, 200), 0);
-		} else {
-			lv_obj_remove_local_style_prop(dim_objs[i], LV_STYLE_TEXT_COLOR, 0);
-		}
+		lv_color_t c = (dim_objs[i] == format_label)
+			? lv_color_hex(0xE6FF00)  // Acid Yellow format badge
+			: lv_color_hex(0x00E5FF); // Cyan artist/queue bearing
+		lv_obj_set_style_text_color(dim_objs[i], c, 0);
 	}
 	for (size_t i = 0; i < sizeof(icon_objs) / sizeof(icon_objs[0]); i++) {
 		if (!icon_objs[i]) {
 			continue;
 		}
-		if (on) {
-			lv_obj_set_style_image_recolor(icon_objs[i], lv_color_white(), 0);
-			lv_obj_set_style_image_recolor_opa(icon_objs[i], LV_OPA_COVER, 0);
-		} else {
-			lv_obj_remove_local_style_prop(icon_objs[i], LV_STYLE_IMAGE_RECOLOR, 0);
-			lv_obj_remove_local_style_prop(icon_objs[i], LV_STYLE_IMAGE_RECOLOR_OPA, 0);
-		}
+		lv_obj_set_style_image_recolor(icon_objs[i], lv_color_hex(0x00F0FF), 0);
+		lv_obj_set_style_image_recolor_opa(icon_objs[i], LV_OPA_COVER, 0);
 	}
 
 	// The disc: white over artwork and in the dark theme, where white reads
@@ -3415,7 +3409,7 @@ static void apply_cover_result(void) {
 		if (new_backdrop.pixels) {
 			current_backdrop = new_backdrop;
 			current_backdrop.dsc.data = current_backdrop.pixels;
-			lv_obj_set_style_bg_image_src(player_menu, &current_backdrop.dsc, 0);
+			lv_obj_set_style_bg_image_src(player_menu, NULL, 0);
 		}
 
 		// The dark backdrop is up: light chrome, in both themes.
@@ -5098,6 +5092,9 @@ void player_init(gui_config_t *cfg) {
 	// The player is a panel parked just off the right edge (see player.h).
 	sheet_width = (int)cfg->screen_width;
 	lv_obj_set_size(player_screen, cfg->screen_width, cfg->screen_height);
+	lv_obj_set_style_bg_image_src(player_screen, &nowplaying_bg, 0);
+	lv_obj_set_style_bg_color(player_screen, lv_color_hex(0x0B0E14), 0);
+	lv_obj_set_style_bg_opa(player_screen, LV_OPA_COVER, 0);
 	lv_obj_set_style_pad_all(player_screen, 0, 0);
 	lv_obj_set_style_border_width(player_screen, 0, 0);
 	lv_obj_set_style_radius(player_screen, 0, 0);
@@ -5119,8 +5116,9 @@ void player_init(gui_config_t *cfg) {
 			cover_size = 64;
 	}
 
-	cover_box_w = cover_size;
-	cover_box_h = cover_size;
+	cover_box_w = 263;
+	cover_box_h = 241;
+	menu_height = (int)cfg->screen_height - 392;
 	backdrop_w = (int)cfg->screen_width;
 	backdrop_h = menu_height;
 	backdrop_studio_h = (int)cfg->screen_height;
@@ -5132,6 +5130,8 @@ void player_init(gui_config_t *cfg) {
 	lv_obj_set_size(player_menu, cfg->screen_width, menu_height);
 	lv_obj_align(player_menu, LV_ALIGN_BOTTOM_MID, 0, 0);
 	lv_obj_add_style(player_menu, &theme_style_panel, 0);
+	lv_obj_set_style_bg_opa(player_menu, LV_OPA_TRANSP, 0);
+	lv_obj_set_style_bg_image_src(player_menu, NULL, 0);
 	lv_obj_set_flex_flow(player_menu, LV_FLEX_FLOW_COLUMN);
 	lv_obj_set_flex_align(player_menu, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
 	lv_obj_set_style_border_width(player_menu, 0, 0);
@@ -5254,16 +5254,16 @@ void player_init(gui_config_t *cfg) {
 	lv_obj_set_height(progress_slider, PROGRESS_TRACK_HEIGHT);
 	lv_slider_set_range(progress_slider, 0, 1000);
 
-	lv_obj_set_style_radius(progress_slider, LV_RADIUS_CIRCLE, LV_PART_MAIN);
-	lv_obj_set_style_bg_color(progress_slider, lv_color_make(255, 255, 255), LV_PART_MAIN);
+	lv_obj_set_style_radius(progress_slider, 0, LV_PART_MAIN);
+	lv_obj_set_style_bg_color(progress_slider, lv_color_hex(0x00F0FF), LV_PART_MAIN);
 	lv_obj_set_style_bg_opa(progress_slider, LV_OPA_30, LV_PART_MAIN);
 
-	lv_obj_set_style_radius(progress_slider, LV_RADIUS_CIRCLE, LV_PART_INDICATOR);
-	lv_obj_set_style_bg_color(progress_slider, theme()->accent, LV_PART_INDICATOR);
+	lv_obj_set_style_radius(progress_slider, 0, LV_PART_INDICATOR);
+	lv_obj_set_style_bg_color(progress_slider, lv_color_hex(0xE6FF00), LV_PART_INDICATOR);
 
-	lv_obj_set_style_radius(progress_slider, LV_RADIUS_CIRCLE, LV_PART_KNOB);
-	lv_obj_set_style_bg_color(progress_slider, theme()->accent, LV_PART_KNOB);
-	lv_obj_set_style_border_color(progress_slider, lv_color_white(), LV_PART_KNOB);
+	lv_obj_set_style_radius(progress_slider, 0, LV_PART_KNOB);
+	lv_obj_set_style_bg_color(progress_slider, lv_color_hex(0xE6FF00), LV_PART_KNOB);
+	lv_obj_set_style_border_color(progress_slider, lv_color_hex(0x00F0FF), LV_PART_KNOB);
 	lv_obj_set_style_border_opa(progress_slider, LV_OPA_COVER, LV_PART_KNOB);
 	lv_obj_set_style_border_width(progress_slider, PROGRESS_KNOB_RING, LV_PART_KNOB);
 	lv_obj_set_style_pad_all(progress_slider, PROGRESS_KNOB_GROW, LV_PART_KNOB);
@@ -5409,8 +5409,12 @@ void player_init(gui_config_t *cfg) {
 	// and plain glyphs read better there than filled boxes.
 	lv_obj_t *prev_btn = lv_btn_create(player_controls_buttons);
 	prev_btn_obj = prev_btn;
-	lv_obj_set_size(prev_btn, 76, 76);
-	lv_obj_set_style_bg_opa(prev_btn, 0, 0);
+	lv_obj_set_size(prev_btn, 72, 60);
+	lv_obj_set_style_radius(prev_btn, 0, 0);
+	lv_obj_set_style_bg_color(prev_btn, lv_color_hex(0x0B0E14), 0);
+	lv_obj_set_style_bg_opa(prev_btn, LV_OPA_80, 0);
+	lv_obj_set_style_border_width(prev_btn, 2, 0);
+	lv_obj_set_style_border_color(prev_btn, lv_color_hex(0x00F0FF), 0);
 	lv_obj_set_style_shadow_width(prev_btn, 0, 0);
 	prev_icon = lv_image_create(prev_btn);
 	lv_image_set_src(prev_icon, &icon_skip_back);
@@ -5422,10 +5426,12 @@ void player_init(gui_config_t *cfg) {
 
 	// Play/pause: a white disc, with the glyph carrying the colour.
 	play_btn = lv_btn_create(player_controls_buttons);
-	lv_obj_set_size(play_btn, 84, 84);
-	lv_obj_set_style_radius(play_btn, LV_RADIUS_CIRCLE, 0);
-	lv_obj_set_style_bg_color(play_btn, lv_color_white(), 0); // repainted by set_over_cover
+	lv_obj_set_size(play_btn, 84, 68);
+	lv_obj_set_style_radius(play_btn, 0, 0);
+	lv_obj_set_style_bg_color(play_btn, lv_color_hex(0xE6FF00), 0); // repainted by set_over_cover
 	lv_obj_set_style_bg_opa(play_btn, LV_OPA_COVER, 0);
+	lv_obj_set_style_border_width(play_btn, 2, 0);
+	lv_obj_set_style_border_color(play_btn, lv_color_hex(0x00F0FF), 0);
 	lv_obj_set_style_shadow_width(play_btn, 0, 0);
 	lv_obj_add_event_cb(play_btn, play_btn_event_cb, LV_EVENT_CLICKED, NULL);
 	lv_obj_set_style_opa(play_btn, LV_OPA_40, LV_STATE_DISABLED);
@@ -5436,8 +5442,12 @@ void player_init(gui_config_t *cfg) {
 
 	lv_obj_t *next_btn = lv_btn_create(player_controls_buttons);
 	next_btn_obj = next_btn;
-	lv_obj_set_size(next_btn, 76, 76);
-	lv_obj_set_style_bg_opa(next_btn, 0, 0);
+	lv_obj_set_size(next_btn, 72, 60);
+	lv_obj_set_style_radius(next_btn, 0, 0);
+	lv_obj_set_style_bg_color(next_btn, lv_color_hex(0x0B0E14), 0);
+	lv_obj_set_style_bg_opa(next_btn, LV_OPA_80, 0);
+	lv_obj_set_style_border_width(next_btn, 2, 0);
+	lv_obj_set_style_border_color(next_btn, lv_color_hex(0x00F0FF), 0);
 	lv_obj_set_style_shadow_width(next_btn, 0, 0);
 	next_icon = lv_image_create(next_btn);
 	lv_image_set_src(next_icon, &icon_skip_forward);
@@ -5458,9 +5468,9 @@ void player_init(gui_config_t *cfg) {
 	// taller shape of the track can reach: presses there go to the slider.
 	lv_obj_set_adv_hittest(cover_panel, true);
 	lv_obj_add_event_cb(cover_panel, cover_panel_hit_test_cb, LV_EVENT_HIT_TEST, NULL);
-	lv_obj_set_size(cover_panel, cover_size, cover_size);
-	lv_obj_align(cover_panel, LV_ALIGN_TOP_MID, 0, 0);
-	lv_obj_set_style_bg_color(cover_panel, theme()->cover_bg, 0);
+	lv_obj_set_size(cover_panel, 263, 241);
+	lv_obj_set_pos(cover_panel, 108, 119);
+	lv_obj_set_style_bg_color(cover_panel, lv_color_hex(0x0B0E14), 0);
 	lv_obj_set_style_border_width(cover_panel, 0, 0);
 	lv_obj_set_style_radius(cover_panel, 0, 0);
 	lv_obj_set_style_pad_all(cover_panel, 0, 0);

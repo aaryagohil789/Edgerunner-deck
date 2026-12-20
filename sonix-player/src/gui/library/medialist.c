@@ -3862,27 +3862,27 @@ static void build_panel(panel_t *p, gui_config_t *cfg, bool is_tracks, int slot_
 		lv_obj_add_style(row->button, &theme_style_card, 0);
 		lv_obj_add_style(row->button, &style_row, 0);
 		lv_obj_add_style(row->button, &theme_style_card_pressed, LV_STATE_PRESSED);
-        // Cyberpunk Edgerunner translucent row styling (scales dynamically per row)
-        lv_obj_set_style_bg_color(row->button, lv_color_make(5, 10, 14), 0);
+        // Cyberpunk Edgerunner HUD row styling (sharp 0-radius, cyan grid, yellow focus)
+        lv_obj_set_style_bg_color(row->button, lv_color_hex(0x0B0E14), 0);
         lv_obj_set_style_bg_opa(row->button, LV_OPA_70, 0);
-        lv_obj_set_style_radius(row->button, 4, 0);
+        lv_obj_set_style_radius(row->button, 0, 0);
         lv_obj_set_style_border_width(row->button, 1, 0);
         lv_obj_set_style_border_side(row->button, LV_BORDER_SIDE_BOTTOM, 0);
-        lv_obj_set_style_border_color(row->button, lv_color_make(0, 229, 255), 0);
+        lv_obj_set_style_border_color(row->button, lv_color_hex(0x00F0FF), 0);
         lv_obj_set_style_border_opa(row->button, LV_OPA_30, 0);
 
-        lv_obj_set_style_bg_color(row->button, lv_color_make(252, 238, 10), LV_STATE_PRESSED);
+        lv_obj_set_style_bg_color(row->button, lv_color_hex(0xE6FF00), LV_STATE_PRESSED);
         lv_obj_set_style_bg_opa(row->button, LV_OPA_20, LV_STATE_PRESSED);
         lv_obj_set_style_border_width(row->button, 2, LV_STATE_PRESSED);
         lv_obj_set_style_border_side(row->button, LV_BORDER_SIDE_FULL, LV_STATE_PRESSED);
-        lv_obj_set_style_border_color(row->button, lv_color_make(252, 238, 10), LV_STATE_PRESSED);
+        lv_obj_set_style_border_color(row->button, lv_color_hex(0xE6FF00), LV_STATE_PRESSED);
         lv_obj_set_style_border_opa(row->button, LV_OPA_COVER, LV_STATE_PRESSED);
 
-        lv_obj_set_style_bg_color(row->button, lv_color_make(252, 238, 10), LV_STATE_FOCUSED);
+        lv_obj_set_style_bg_color(row->button, lv_color_hex(0xE6FF00), LV_STATE_FOCUSED);
         lv_obj_set_style_bg_opa(row->button, LV_OPA_20, LV_STATE_FOCUSED);
         lv_obj_set_style_border_width(row->button, 2, LV_STATE_FOCUSED);
         lv_obj_set_style_border_side(row->button, LV_BORDER_SIDE_FULL, LV_STATE_FOCUSED);
-        lv_obj_set_style_border_color(row->button, lv_color_make(252, 238, 10), LV_STATE_FOCUSED);
+        lv_obj_set_style_border_color(row->button, lv_color_hex(0xE6FF00), LV_STATE_FOCUSED);
         lv_obj_set_style_border_opa(row->button, LV_OPA_COVER, LV_STATE_FOCUSED);
 		lv_obj_set_hidden(row->button, true);
 		lv_obj_set_event_bubble(row->button, true); // so the player sheet can be dragged in
@@ -3895,6 +3895,10 @@ static void build_panel(panel_t *p, gui_config_t *cfg, bool is_tracks, int slot_
 		row->icon = lv_image_create(row->button);
 		lv_obj_set_size(row->icon, THUMB_SIZE, THUMB_SIZE);
 		lv_image_set_inner_align(row->icon, LV_IMAGE_ALIGN_CENTER);
+		lv_obj_set_style_border_width(row->icon, 1, 0);
+		lv_obj_set_style_border_color(row->icon, lv_color_hex(0x00F0FF), 0);
+		lv_obj_set_style_border_opa(row->icon, LV_OPA_80, 0);
+		lv_obj_set_style_radius(row->icon, 0, 0);
 
 		// Beside the icon, and only one of the two showing at a time: an
 		// album's track numbers in the head layout, the cover everywhere
@@ -3906,6 +3910,7 @@ static void build_panel(panel_t *p, gui_config_t *cfg, bool is_tracks, int slot_
 			lv_obj_set_width(row->number, TRACKNO_WIDTH);
 			lv_obj_set_style_text_align(row->number, LV_TEXT_ALIGN_CENTER, 0);
 			lv_obj_add_style(row->number, &theme_style_text_dim, 0);
+			lv_obj_set_style_text_color(row->number, lv_color_hex(0x00F0FF), 0);
 			lv_obj_set_style_text_font(row->number, &font_ui_24, 0);
 			lv_obj_set_clickable(row->number, false);
 			lv_obj_set_hidden(row->number, true);
@@ -3932,6 +3937,7 @@ static void build_panel(panel_t *p, gui_config_t *cfg, bool is_tracks, int slot_
 		// title on two lines pushes the badge under it out of the row.
 		lv_obj_set_height(row->label, lv_font_get_line_height(&font_ui_24));
 		lv_obj_add_style(row->label, &theme_style_text, 0);
+		lv_obj_set_style_text_color(row->label, lv_color_hex(0x00F0FF), 0);
 		lv_obj_set_style_text_font(row->label, &font_ui_24, 0);
 
 		row->detail = lv_obj_create(row->text);
@@ -4292,9 +4298,8 @@ static void page_paint(panel_t *p) {
 
 	for (int i = 0; i < ROW_POOL; i++) {
 		row_t *row = &p->rows[i];
-		local_color(row->button, LV_STYLE_BG_COLOR, 0, t, p->tint_card);
-		local_color(row->button, LV_STYLE_BG_COLOR, LV_STATE_PRESSED, t, p->tint_pressed);
-		local_color(row->label, LV_STYLE_TEXT_COLOR, 0, t, p->tint_ink);
+		// Edgerunner HUD keeps obsidian/cyan/yellow row styling intact
+		(void)t;
 		local_color(row->artist, LV_STYLE_TEXT_COLOR, 0, t, p->tint_dim);
 		local_color(row->duration, LV_STYLE_TEXT_COLOR, 0, t, p->tint_dim);
 		local_color(row->playmark, LV_STYLE_BG_COLOR, 0, t, p->tint_ink);
