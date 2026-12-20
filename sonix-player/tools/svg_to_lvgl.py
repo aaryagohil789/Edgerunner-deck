@@ -428,6 +428,7 @@ COLOR_ICONS = [
     ("sonixlink.png", "menu_sonixlink", SECTION_ICON_SIZE),
     ("dlna.png", "menu_dlna", SECTION_ICON_SIZE),
     # The Streaming section's own grid.
+    ("applemusic.png", "menu_applemusic", SECTION_ICON_SIZE),
     ("tidal.png", "menu_tidal", SECTION_ICON_SIZE),
     ("qobuz.png", "menu_qobuz", SECTION_ICON_SIZE),
     ("radio.png", "menu_radio", SECTION_ICON_SIZE),

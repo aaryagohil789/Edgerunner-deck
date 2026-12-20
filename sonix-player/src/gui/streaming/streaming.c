@@ -20,7 +20,7 @@ void streaming_init(gui_config_t *cfg) {
 	podcastpage_init(cfg);
 
 	const grid_entry_t entries[] = {
-		{"applemusic", &icon_menu_music, &amp_screen, NULL},
+		{"applemusic", &icon_menu_applemusic, &amp_screen, NULL},
 		{"tidal", &icon_menu_tidal, &tidal_screen, NULL},
 		{"qobuz", &icon_menu_qobuz, &qobuz_screen, NULL},
 		{"radio", &icon_menu_radio, &radiopage_screen, NULL},

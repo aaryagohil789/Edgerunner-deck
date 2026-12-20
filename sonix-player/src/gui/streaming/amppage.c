@@ -2789,32 +2789,32 @@ static void list_more_cb(lv_event_t *e) {
 									view_kind == VIEW_PLAYLIST_TRACKS);
 	if (!selecting && library_artist_page) {
 		items[n++] = (popover_item_t){"amp_show_in_apple_music",
-									  artist_show_in_apple_music_cb, NULL, false, false};
+									  artist_show_in_apple_music_cb, NULL, false};
 	} else if (!selecting && library_collection_page) {
 		items[n++] = (popover_item_t){"amp_show_in_apple_music",
-									  collection_show_in_apple_music_cb, NULL, false, false};
+									  collection_show_in_apple_music_cb, NULL, false};
 	}
 	if (!selecting) {
 		if (tracks) {
-			items[n++] = (popover_item_t){"amp_play", list_play_all_action, NULL, false, false};
-			items[n++] = (popover_item_t){"amp_shuffle_play", list_shuffle_all_action, NULL, false, false};
-			items[n++] = (popover_item_t){"add_to_queue", list_queue_all_action, NULL, false, false};
+			items[n++] = (popover_item_t){"amp_play", list_play_all_action, NULL, false};
+			items[n++] = (popover_item_t){"amp_shuffle_play", list_shuffle_all_action, NULL, false};
+			items[n++] = (popover_item_t){"add_to_queue", list_queue_all_action, NULL, false};
 		}
 		if (!artist_rows && !account_lib) {
-			items[n++] = (popover_item_t){"amp_add_to_library", list_add_btn_click, NULL, false, false};
+			items[n++] = (popover_item_t){"amp_add_to_library", list_add_btn_click, NULL, false};
 		}
 		if (!artist_rows) {
-			items[n++] = (popover_item_t){"trackmenu_keep_on_card", list_download_btn_click, NULL, false, false};
+			items[n++] = (popover_item_t){"trackmenu_keep_on_card", list_download_btn_click, NULL, false};
 		}
 	} else {
 		if (!artist_rows) {
-			items[n++] = (popover_item_t){"trackmenu_keep_on_card", list_download_btn_click, NULL, false, false};
+			items[n++] = (popover_item_t){"trackmenu_keep_on_card", list_download_btn_click, NULL, false};
 		}
 		if (!artist_rows && !account_lib) {
-			items[n++] = (popover_item_t){"amp_add_to_library", list_add_btn_click, NULL, false, false};
+			items[n++] = (popover_item_t){"amp_add_to_library", list_add_btn_click, NULL, false};
 		}
 		if (list_sel_count == 1) {
-			items[n++] = (popover_item_t){"amp_credits", bulk_credits_cb, NULL, false, false};
+			items[n++] = (popover_item_t){"amp_credits", bulk_credits_cb, NULL, false};
 		}
 	}
 	if (n > 0) {
@@ -2930,41 +2930,41 @@ static void row_menu_cb(lv_event_t *e) {
 	bool album_rows = view_kind == VIEW_SEARCH_ALBUMS || view_kind == VIEW_LIBRARY_ALBUMS ||
 					  view_kind == VIEW_ARTIST_ALBUMS;
 	if (!artist_rows) {
-		items[n++] = (popover_item_t){"amp_play_in_order", row_play_order_cb, NULL, false, false};
-		items[n++] = (popover_item_t){"amp_shuffle_play", row_shuffle_cb, NULL, false, false};
+		items[n++] = (popover_item_t){"amp_play_in_order", row_play_order_cb, NULL, false};
+		items[n++] = (popover_item_t){"amp_shuffle_play", row_shuffle_cb, NULL, false};
 	}
 	if (view_kind == VIEW_LIBRARY_ARTISTS && index >= 0 && index < shown_count &&
 		shown[index].id[0]) {
 		items[n++] = (popover_item_t){"amp_show_in_apple_music",
-									  row_show_in_apple_music_cb, NULL, false, false};
+									  row_show_in_apple_music_cb, NULL, false};
 	} else if ((view_kind == VIEW_LIBRARY_ALBUMS || view_kind == VIEW_LIBRARY_PLAYLISTS) &&
 			   index >= 0 && index < shown_count && shown[index].id[0]) {
 		items[n++] = (popover_item_t){"amp_show_in_apple_music",
-									  row_show_collection_in_apple_music_cb, NULL, false, false};
+									  row_show_collection_in_apple_music_cb, NULL, false};
 	}
 	if (!artist_rows && index >= 0 && index < shown_count) {
 		ampapi_song_t *row = &shown[index];
 		if (tracks) {
-			items[n++] = (popover_item_t){"add_to_queue", row_add_queue_cb, NULL, false, false};
+			items[n++] = (popover_item_t){"add_to_queue", row_add_queue_cb, NULL, false};
 		}
 		if (album_rows && !artist_is_various(row->artist)) {
-			items[n++] = (popover_item_t){"amp_go_artist", row_go_artist_cb, NULL, false, false};
+			items[n++] = (popover_item_t){"amp_go_artist", row_go_artist_cb, NULL, false};
 		} else if (tracks) {
 			if (!artist_is_various(row->artist)) {
-				items[n++] = (popover_item_t){"amp_go_artist", row_go_artist_cb, NULL, false, false};
+				items[n++] = (popover_item_t){"amp_go_artist", row_go_artist_cb, NULL, false};
 			}
 			if (row->album_id[0] || row->album[0]) {
-				items[n++] = (popover_item_t){"amp_go_album", row_go_album_cb, NULL, false, false};
+				items[n++] = (popover_item_t){"amp_go_album", row_go_album_cb, NULL, false};
 			}
 		}
 	}
 	if (!artist_rows && !account_lib) {
-		items[n++] = (popover_item_t){"amp_add_to_library", row_add_library_cb, NULL, false, false};
+		items[n++] = (popover_item_t){"amp_add_to_library", row_add_library_cb, NULL, false};
 	}
 	if (!artist_rows) {
-		items[n++] = (popover_item_t){"trackmenu_keep_on_card", row_download_cb, NULL, false, false};
+		items[n++] = (popover_item_t){"trackmenu_keep_on_card", row_download_cb, NULL, false};
 	}
-	items[n++] = (popover_item_t){"amp_credits", row_credits_cb, NULL, false, false};
+	items[n++] = (popover_item_t){"amp_credits", row_credits_cb, NULL, false};
 	popover_show(lv_event_get_current_target(e), items, n);
 }
 
