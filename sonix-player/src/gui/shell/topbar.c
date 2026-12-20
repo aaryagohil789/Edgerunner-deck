@@ -207,7 +207,7 @@ static void update_battery_indicator(int percent, bool charging) {
 	lv_obj_set_pos(bat_fill, cavity_x, cavity_y);
 	lv_obj_set_size(bat_fill, width, cavity_h);
 
-	lv_color_t color = (percent <= BATTERY_LOW_PERCENT) ? lv_color_make(220, 60, 50) : lv_color_make(60, 190, 90);
+	lv_color_t color = (percent <= BATTERY_LOW_PERCENT) ? lv_color_make(220, 60, 50) : lv_color_make(252, 238, 10);
 	lv_obj_set_style_bg_color(bat_fill, color, 0);
 }
 
@@ -581,7 +581,7 @@ static void refresh_play_icon(const device_state_t *state) {
 	// going. A fixed Bluetooth blue rather than the accent colour, because it
 	// means wireless, not active.
 	if (state->status == AUDIO_STATUS_PLAYING && bluetooth_audio_active()) {
-		lv_obj_set_style_image_recolor(play_icon, lv_color_make(0, 122, 255), 0);
+		lv_obj_set_style_image_recolor(play_icon, lv_color_make(0, 229, 255), 0);
 	} else {
 		lv_obj_remove_local_style_prop(play_icon, LV_STYLE_IMAGE_RECOLOR, 0);
 	}
@@ -987,7 +987,7 @@ void topbar_init(gui_config_t *cfg) {
 	bat_fill = lv_obj_create(bat_widget);
 	lv_obj_set_pos(bat_fill, cavity_x, cavity_y);
 	lv_obj_set_size(bat_fill, cavity_w, cavity_h);
-	lv_obj_set_style_bg_color(bat_fill, lv_color_make(60, 190, 90), 0);
+	lv_obj_set_style_bg_color(bat_fill, lv_color_make(252, 238, 10), 0);
 	lv_obj_set_style_bg_opa(bat_fill, LV_OPA_COVER, 0);
 	lv_obj_set_style_border_width(bat_fill, 0, 0);
 	lv_obj_set_style_radius(bat_fill, 1, 0);
