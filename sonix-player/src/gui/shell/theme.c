@@ -22,14 +22,14 @@ lv_style_t theme_style_slider_track;   // a slider's unfilled part
 // #303030 (white at 8%% over the window), accent blue #3584e4. Secondary text
 // is white at 55%%, flattened against the card colour.
 static theme_palette_t palette_dark = {
-	.screen_bg = LV_COLOR_MAKE(36, 36, 36),
-	.surface = LV_COLOR_MAKE(48, 48, 48),
-	.surface_pressed = LV_COLOR_MAKE(64, 64, 64),
-	.panel = LV_COLOR_MAKE(30, 30, 30),
-	.cover_bg = LV_COLOR_MAKE(30, 30, 30),
-	.text_primary = LV_COLOR_MAKE(255, 255, 255),
-	.text_secondary = LV_COLOR_MAKE(160, 160, 160),
-	.accent = LV_COLOR_MAKE(53, 132, 228),
+	.screen_bg = LV_COLOR_MAKE(0, 0, 0),
+	.surface = LV_COLOR_MAKE(5, 10, 14),
+	.surface_pressed = LV_COLOR_MAKE(28, 30, 8),
+	.panel = LV_COLOR_MAKE(5, 10, 14),
+	.cover_bg = LV_COLOR_MAKE(8, 16, 22),
+	.text_primary = LV_COLOR_MAKE(0, 229, 255),
+	.text_secondary = LV_COLOR_MAKE(102, 178, 194),
+	.accent = LV_COLOR_MAKE(252, 238, 10),
 	.dark = true,
 };
 
