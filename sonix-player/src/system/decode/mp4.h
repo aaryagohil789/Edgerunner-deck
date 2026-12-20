@@ -30,6 +30,8 @@ typedef enum {
 	MP4_CODEC_NONE = 0,
 	MP4_CODEC_AAC,	// sample entry `mp4a`, config in the esds
 	MP4_CODEC_ALAC, // sample entry `alac`, config in the `alac` box
+	MP4_CODEC_AC3,	// sample entry `ac-3`, config in the bitstream / dac3
+	MP4_CODEC_EAC3, // sample entry `ec-3`, config in the bitstream / dec3
 } mp4_codec_t;
 
 typedef struct {
@@ -103,15 +105,18 @@ const char *mp4_tag_title(const mp4_file_t *m);
 const char *mp4_tag_artist(const mp4_file_t *m);
 const char *mp4_tag_album_artist(const mp4_file_t *m);
 bool mp4_tag_compilation(const mp4_file_t *m);
+int mp4_tag_advisory(const mp4_file_t *m);
 const char *mp4_tag_album(const mp4_file_t *m);
 const char *mp4_tag_genre(const mp4_file_t *m);
 int mp4_tag_year(const mp4_file_t *m);
+const char *mp4_tag_date(const mp4_file_t *m);
 
 // The value of an iTunes freeform tag -- a "----" atom, whose name sits in a
 // `name` box beside the data. ReplayGain on an .m4a is written this way and
 // nowhere else. NULL when the file has no such tag; `name` is matched without
 // regard to case, as taggers disagree about it.
 const char *mp4_tag_freeform(const mp4_file_t *m, const char *name);
+const char *mp4_tag_itunnorm(const mp4_file_t *m);
 // The series of an audiobook and its place in it: ----:SERIES and
 // ----:SERIES-PART, else the movement name and number. Empty when absent.
 const char *mp4_tag_series(const mp4_file_t *m);

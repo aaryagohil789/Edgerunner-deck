@@ -80,6 +80,17 @@ typedef struct {
 	uint32_t max_bitrate;
 
 	uint32_t chap_id; // the text track this one takes its chapters from
+
+	bool is_fragmented;
+	struct mp4_frag_sample {
+		uint64_t offset;
+		uint32_t size;
+		uint32_t duration;
+	} *frag_samples;
+	uint32_t frag_sample_count;
+	uint32_t frag_sample_cap;
+	uint32_t default_sample_duration;
+	uint32_t default_sample_size;
 } track_t;
 
 struct mp4_file {
@@ -91,6 +102,7 @@ struct mp4_file {
 	int audio; // index into tracks, -1 when none
 	uint32_t movie_timescale; // mvhd
 	char itunsmpb[160];		  // ----:iTunSMPB, whole
+	char itunnorm[160];		  // ----:iTunNORM, whole
 
 	mp4_chapter_t *chapters;
 	int chapter_count;
@@ -100,9 +112,13 @@ struct mp4_file {
 	char artist[256];
 	char album_artist[256];
 	bool compilation; // the cpil atom
+	bool has_rtng;
+	int rtng_advisory;
+	int freeform_advisory;
 	char album[256];
 	char genre[128];
 	int year;
+	char date[40];
 	int track_number;
 	int disc_number;
 	char series[256];	  // ----:SERIES, else the movement name
@@ -452,6 +468,10 @@ static void parse_stsd(mp4_file_t *m, track_t *t, const box_t *stsd) {
 			codec = MP4_CODEC_AAC;
 		} else if (entry.type == FOURCC('a', 'l', 'a', 'c')) {
 			codec = MP4_CODEC_ALAC;
+		} else if (entry.type == FOURCC('a', 'c', '-', '3')) {
+			codec = MP4_CODEC_AC3;
+		} else if (entry.type == FOURCC('e', 'c', '-', '3')) {
+			codec = MP4_CODEC_EAC3;
 		} else {
 			continue;
 		}
@@ -467,9 +487,11 @@ static void parse_stsd(mp4_file_t *m, track_t *t, const box_t *stsd) {
 		t->codec = codec;
 
 		// Which configuration box to look for depends on the codec: `esds` for
-		// AAC, `alac` for ALAC -- the latter carrying the same name as the
-		// sample entry that contains it, which is how Apple writes it.
-		uint32_t want = (codec == MP4_CODEC_ALAC) ? FOURCC('a', 'l', 'a', 'c') : FOURCC('e', 's', 'd', 's');
+		// AAC, `alac` for ALAC, `dac3`/`dec3` for AC-3/E-AC-3.
+		uint32_t want = (codec == MP4_CODEC_ALAC) ? FOURCC('a', 'l', 'a', 'c')
+						: (codec == MP4_CODEC_AAC) ? FOURCC('e', 's', 'd', 's')
+						: (codec == MP4_CODEC_AC3) ? FOURCC('d', 'a', 'c', '3')
+												   : FOURCC('d', 'e', 'c', '3');
 
 		// Children of the sample entry: the box directly, or wrapped in `wave`
 		// as QuickTime writes it.
@@ -605,6 +627,10 @@ static void parse_ilst(mp4_file_t *m, const box_t *ilst) {
 			// compiler, which otherwise warns about the truncation.
 			if (name[0] && value[0] && strcasecmp(name, "iTunSMPB") == 0) {
 				snprintf(m->itunsmpb, sizeof(m->itunsmpb), "%.*s", (int)sizeof(m->itunsmpb) - 1, value);
+			} else if (name[0] && value[0] && strcasecmp(name, "iTunNORM") == 0) {
+				snprintf(m->itunnorm, sizeof(m->itunnorm), "%.*s", (int)sizeof(m->itunnorm) - 1, value);
+			} else if (name[0] && value[0] && strcasecmp(name, "ITUNESADVISORY") == 0) {
+				m->freeform_advisory = (value[0] == '1' || value[0] == '4' || value[0] == 1 || value[0] == 4) && value[1] == '\0' ? 1 : 0;
 			} else if (name[0] && value[0] && strcasecmp(name, "SERIES") == 0) {
 				snprintf(m->series, sizeof(m->series), "%s", value);
 			} else if (name[0] && value[0] && (strcasecmp(name, "SERIES-PART") == 0 || strcasecmp(name, "SERIES_PART") == 0 || strcasecmp(name, "PART") == 0)) {
@@ -662,6 +688,13 @@ static void parse_ilst(mp4_file_t *m, const box_t *ilst) {
 		case FOURCC('c', 'p', 'i', 'l'):
 			m->compilation = value_len >= 1 && value[value_len - 1] != 0;
 			break;
+		case FOURCC('r', 't', 'n', 'g'):
+			if (value_len >= 1) {
+				unsigned char v = value[value_len - 1];
+				m->has_rtng = true;
+				m->rtng_advisory = (v == 1 || v == 4) ? 1 : 0;
+			}
+			break;
 		case FOURCC(0xA9, 'a', 'l', 'b'):
 			copy_text(m->album, sizeof(m->album), value, value_len);
 			break;
@@ -709,9 +742,8 @@ static void parse_ilst(mp4_file_t *m, const box_t *ilst) {
 			}
 			break;
 		case FOURCC(0xA9, 'd', 'a', 'y'): {
-			char buf[32];
-			copy_text(buf, sizeof(buf), value, value_len);
-			m->year = atoi(buf);
+			copy_text(m->date, sizeof(m->date), value, value_len);
+			m->year = atoi(m->date);
 			break;
 		}
 		case FOURCC('t', 'r', 'k', 'n'):
@@ -874,6 +906,168 @@ static int chapter_compare(const void *a, const void *b) {
 // the recursive parse
 // ---------------------------------------------------------------------------
 
+static track_t *find_track_by_id(mp4_file_t *m, uint32_t id) {
+	for (int i = 0; i < m->track_count; i++) {
+		if (m->tracks[i].id == id) {
+			return &m->tracks[i];
+		}
+	}
+	return NULL;
+}
+
+static bool append_frag_sample(track_t *t, uint64_t offset, uint32_t size, uint32_t duration) {
+	if (t->frag_sample_count == t->frag_sample_cap) {
+		uint32_t next_cap = t->frag_sample_cap ? t->frag_sample_cap * 2 : 1024;
+		void *grown = realloc(t->frag_samples, (size_t)next_cap * sizeof(*t->frag_samples));
+		if (!grown) {
+			return false;
+		}
+		t->frag_samples = grown;
+		t->frag_sample_cap = next_cap;
+	}
+	t->frag_samples[t->frag_sample_count].offset = offset;
+	t->frag_samples[t->frag_sample_count].size = size;
+	t->frag_samples[t->frag_sample_count].duration = duration;
+	t->frag_sample_count++;
+	t->is_fragmented = true;
+	return true;
+}
+
+static void parse_traf(mp4_file_t *m, uint64_t start, uint64_t end, uint64_t moof_offset) {
+	uint32_t track_id = 0;
+	uint32_t tf_flags = 0;
+	uint64_t base_offset = moof_offset;
+	uint32_t def_dur = 0;
+	uint32_t def_size = 0;
+
+	for (uint64_t pos = start; pos + 8 <= end; ) {
+		uint8_t hdr[16];
+		if (pread(m->fd, hdr, 8, (off_t)pos) != 8) {
+			break;
+		}
+		uint64_t sz = be32(hdr);
+		uint32_t type = be32(hdr + 4);
+		uint64_t hdr_sz = 8;
+		if (sz == 1) {
+			if (pos + 16 > end || pread(m->fd, hdr + 8, 8, (off_t)(pos + 8)) != 8) {
+				break;
+			}
+			sz = be64(hdr + 8);
+			hdr_sz = 16;
+		} else if (sz == 0) {
+			sz = end - pos;
+		}
+		if (sz < hdr_sz || pos + sz > end) {
+			break;
+		}
+		uint64_t body_start = pos + hdr_sz;
+		uint64_t body_size = sz - hdr_sz;
+
+		if (type == FOURCC('t', 'f', 'h', 'd') && body_size >= 8) {
+			uint8_t buf[32];
+			size_t n = body_size < sizeof(buf) ? (size_t)body_size : sizeof(buf);
+			if (pread(m->fd, buf, n, (off_t)body_start) == (ssize_t)n) {
+				tf_flags = be32(buf) & 0x00ffffffu;
+				track_id = be32(buf + 4);
+				size_t off = 8;
+				if ((tf_flags & 0x000001u) && off + 8 <= n) {
+					base_offset = be64(buf + off);
+					off += 8;
+				}
+				if ((tf_flags & 0x000002u) && off + 4 <= n) {
+					off += 4;
+				}
+				if ((tf_flags & 0x000008u) && off + 4 <= n) {
+					def_dur = be32(buf + off);
+					off += 4;
+				}
+				if ((tf_flags & 0x000010u) && off + 4 <= n) {
+					def_size = be32(buf + off);
+					off += 4;
+				}
+			}
+		} else if (type == FOURCC('t', 'r', 'u', 'n') && body_size >= 8) {
+			track_t *t = find_track_by_id(m, track_id);
+			if (t && t->handler == FOURCC('s', 'o', 'u', 'n')) {
+				uint8_t thdr[12];
+				if (pread(m->fd, thdr, 8, (off_t)body_start) == 8) {
+					uint32_t tr_flags = be32(thdr) & 0x00ffffffu;
+					uint32_t count = be32(thdr + 4);
+					uint64_t p = body_start + 8;
+					uint64_t cur_off = base_offset;
+					if (tr_flags & 0x000001u) {
+						uint8_t doff[4];
+						if (p + 4 <= body_start + body_size && pread(m->fd, doff, 4, (off_t)p) == 4) {
+							int32_t signed_off = (int32_t)be32(doff);
+							cur_off = (uint64_t)((int64_t)base_offset + (int64_t)signed_off);
+						}
+						p += 4;
+					}
+					if (tr_flags & 0x000004u) {
+						p += 4;
+					}
+					uint32_t dur_fallback = def_dur ? def_dur : t->default_sample_duration;
+					uint32_t sz_fallback = def_size ? def_size : t->default_sample_size;
+					for (uint32_t i = 0; i < count; i++) {
+						uint32_t dur = dur_fallback;
+						uint32_t sz_s = sz_fallback;
+						uint8_t sbuf[4];
+						if (tr_flags & 0x000100u) {
+							if (p + 4 > body_start + body_size || pread(m->fd, sbuf, 4, (off_t)p) != 4) break;
+							dur = be32(sbuf);
+							p += 4;
+						}
+						if (tr_flags & 0x000200u) {
+							if (p + 4 > body_start + body_size || pread(m->fd, sbuf, 4, (off_t)p) != 4) break;
+							sz_s = be32(sbuf);
+							p += 4;
+						}
+						if (tr_flags & 0x000400u) {
+							p += 4;
+						}
+						if (tr_flags & 0x000800u) {
+							p += 4;
+						}
+						if (!append_frag_sample(t, cur_off, sz_s, dur)) {
+							return;
+						}
+						cur_off += sz_s;
+					}
+				}
+			}
+		}
+		pos += sz;
+	}
+}
+
+static void parse_moof(mp4_file_t *m, uint64_t start, uint64_t end, uint64_t moof_offset) {
+	for (uint64_t pos = start; pos + 8 <= end; ) {
+		uint8_t hdr[16];
+		if (pread(m->fd, hdr, 8, (off_t)pos) != 8) {
+			break;
+		}
+		uint64_t sz = be32(hdr);
+		uint32_t type = be32(hdr + 4);
+		uint64_t hdr_sz = 8;
+		if (sz == 1) {
+			if (pos + 16 > end || pread(m->fd, hdr + 8, 8, (off_t)(pos + 8)) != 8) {
+				break;
+			}
+			sz = be64(hdr + 8);
+			hdr_sz = 16;
+		} else if (sz == 0) {
+			sz = end - pos;
+		}
+		if (sz < hdr_sz || pos + sz > end) {
+			break;
+		}
+		if (type == FOURCC('t', 'r', 'a', 'f')) {
+			parse_traf(m, pos + hdr_sz, pos + sz, moof_offset);
+		}
+		pos += sz;
+	}
+}
+
 static void parse_boxes(mp4_file_t *m, uint64_t start, uint64_t end, track_t *current, int depth) {
 	if (depth > MAX_DEPTH) {
 		return;
@@ -888,6 +1082,9 @@ static void parse_boxes(mp4_file_t *m, uint64_t start, uint64_t end, track_t *cu
 		uint64_t next = box.next;
 
 		switch (box.type) {
+		case FOURCC('m', 'o', 'o', 'f'):
+			parse_moof(m, box.content, box.content + box.body_size, pos);
+			break;
 		case FOURCC('m', 'o', 'o', 'v'):
 		case FOURCC('m', 'd', 'i', 'a'):
 		case FOURCC('m', 'i', 'n', 'f'):
@@ -1209,6 +1406,14 @@ static bool chunk_offset(const mp4_file_t *m, const track_t *t, uint32_t chunk /
 // Playback asks for frame N+1 after frame N, so the answer is carried forward.
 static bool frame_location(mp4_file_t *m, int track_index, uint32_t index, uint64_t *offset, uint32_t *size) {
 	track_t *t = &m->tracks[track_index];
+	if (t->is_fragmented) {
+		if (index >= t->frag_sample_count) {
+			return false;
+		}
+		*offset = t->frag_samples[index].offset;
+		*size = t->frag_samples[index].size;
+		return true;
+	}
 	if (index >= t->sample_count || t->stsc_count == 0 || t->chunk_count == 0) {
 		return false;
 	}
@@ -1321,8 +1526,9 @@ mp4_file_t *mp4_open(const char *path) {
 
 	for (int i = 0; i < m->track_count; i++) {
 		track_t *t = &m->tracks[i];
-		if (t->handler == FOURCC('s', 'o', 'u', 'n') && t->codec != MP4_CODEC_NONE && t->asc_len > 0 &&
-			t->sample_count > 0) {
+		if (t->handler == FOURCC('s', 'o', 'u', 'n') && t->codec != MP4_CODEC_NONE &&
+			(t->asc_len > 0 || t->codec == MP4_CODEC_AC3 || t->codec == MP4_CODEC_EAC3) &&
+			(t->sample_count > 0 || t->frag_sample_count > 0)) {
 			m->audio = i;
 			break;
 		}
@@ -1370,6 +1576,7 @@ void mp4_close(mp4_file_t *m) {
 	for (int i = 0; i < m->track_count; i++) {
 		free(m->tracks[i].stsc);
 		free(m->tracks[i].stts);
+		free(m->tracks[i].frag_samples);
 	}
 	free(m->chapters);
 	free(m->lyrics);
@@ -1479,7 +1686,9 @@ double mp4_duration_seconds(const mp4_file_t *m) {
 }
 
 uint32_t mp4_audio_frame_count(const mp4_file_t *m) {
-	return (m && m->audio >= 0) ? m->tracks[m->audio].sample_count : 0;
+	if (!m || m->audio < 0) return 0;
+	const track_t *t = &m->tracks[m->audio];
+	return t->is_fragmented ? t->frag_sample_count : t->sample_count;
 }
 
 int mp4_audio_bitrate_kbps(const mp4_file_t *m) {
@@ -1565,12 +1774,14 @@ uint32_t mp4_frame_at_time(const mp4_file_t *m, double secs) {
 		uint64_t span = count * delta;
 		if (want < ticks + span) {
 			uint64_t index = seen + (want - ticks) / delta;
-			return index >= t->sample_count ? t->sample_count - 1 : (uint32_t)index;
+			uint32_t total = t->is_fragmented ? t->frag_sample_count : t->sample_count;
+	return index >= total ? (total ? total - 1 : 0) : (uint32_t)index;
 		}
 		ticks += span;
 		seen += count;
 	}
-	return t->sample_count ? t->sample_count - 1 : 0;
+	uint32_t total = t->is_fragmented ? t->frag_sample_count : t->sample_count;
+	return total ? total - 1 : 0;
 }
 
 int mp4_chapter_count(const mp4_file_t *m) { return m ? m->chapter_count : 0; }
@@ -1601,9 +1812,11 @@ const char *mp4_tag_title(const mp4_file_t *m) { return m ? m->title : ""; }
 const char *mp4_tag_artist(const mp4_file_t *m) { return m ? m->artist : ""; }
 const char *mp4_tag_album_artist(const mp4_file_t *m) { return m ? m->album_artist : ""; }
 bool mp4_tag_compilation(const mp4_file_t *m) { return m && m->compilation; }
+int mp4_tag_advisory(const mp4_file_t *m) { return m ? (m->has_rtng ? m->rtng_advisory : m->freeform_advisory) : 0; }
 const char *mp4_tag_album(const mp4_file_t *m) { return m ? m->album : ""; }
 const char *mp4_tag_genre(const mp4_file_t *m) { return m ? m->genre : ""; }
 int mp4_tag_year(const mp4_file_t *m) { return m ? m->year : 0; }
+const char *mp4_tag_date(const mp4_file_t *m) { return m ? m->date : ""; }
 
 const char *mp4_tag_series(const mp4_file_t *m) { return m ? m->series : ""; }
 
@@ -1625,6 +1838,7 @@ const char *mp4_tag_freeform(const mp4_file_t *m, const char *name) {
 	}
 	return NULL;
 }
+const char *mp4_tag_itunnorm(const mp4_file_t *m) { return m ? m->itunnorm : ""; }
 int mp4_tag_track_number(const mp4_file_t *m) { return m ? m->track_number : 0; }
 int mp4_tag_disc_number(const mp4_file_t *m) { return m ? m->disc_number : 0; }
 
