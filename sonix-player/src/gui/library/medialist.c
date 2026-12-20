@@ -12,6 +12,7 @@
 #include <unistd.h>
 
 #include "src/gui/nowplaying/coverloader.h"
+#include "src/gui/shell/cyberpunk_bg.h"
 #include "src/gui/fonts/fonts.h"
 #include "src/gui/shell/gui.h"
 #include "src/gui/shell/icons.h"
@@ -3679,6 +3680,8 @@ static void build_panel(panel_t *p, gui_config_t *cfg, bool is_tracks, int slot_
 	p->window_first = -1;
 
 	lv_obj_add_style(p->screen, &theme_style_screen, 0);
+    lv_obj_set_style_bg_image_src(p->screen, &cyberpunk_bg, 0);
+    lv_obj_set_style_bg_image_opa(p->screen, LV_OPA_COVER, 0);
 	lv_obj_add_event_cb(p->screen, screen_loaded_cb, LV_EVENT_SCREEN_LOADED, p);
 	p->title_label = settingsrow_title(p->screen, cfg, "");
 
@@ -3859,6 +3862,28 @@ static void build_panel(panel_t *p, gui_config_t *cfg, bool is_tracks, int slot_
 		lv_obj_add_style(row->button, &theme_style_card, 0);
 		lv_obj_add_style(row->button, &style_row, 0);
 		lv_obj_add_style(row->button, &theme_style_card_pressed, LV_STATE_PRESSED);
+        // Cyberpunk Edgerunner translucent row styling (scales dynamically per row)
+        lv_obj_set_style_bg_color(row->button, lv_color_make(5, 10, 14), 0);
+        lv_obj_set_style_bg_opa(row->button, LV_OPA_70, 0);
+        lv_obj_set_style_radius(row->button, 4, 0);
+        lv_obj_set_style_border_width(row->button, 1, 0);
+        lv_obj_set_style_border_side(row->button, LV_BORDER_SIDE_BOTTOM, 0);
+        lv_obj_set_style_border_color(row->button, lv_color_make(0, 229, 255), 0);
+        lv_obj_set_style_border_opa(row->button, LV_OPA_30, 0);
+
+        lv_obj_set_style_bg_color(row->button, lv_color_make(252, 238, 10), LV_STATE_PRESSED);
+        lv_obj_set_style_bg_opa(row->button, LV_OPA_20, LV_STATE_PRESSED);
+        lv_obj_set_style_border_width(row->button, 2, LV_STATE_PRESSED);
+        lv_obj_set_style_border_side(row->button, LV_BORDER_SIDE_FULL, LV_STATE_PRESSED);
+        lv_obj_set_style_border_color(row->button, lv_color_make(252, 238, 10), LV_STATE_PRESSED);
+        lv_obj_set_style_border_opa(row->button, LV_OPA_COVER, LV_STATE_PRESSED);
+
+        lv_obj_set_style_bg_color(row->button, lv_color_make(252, 238, 10), LV_STATE_FOCUSED);
+        lv_obj_set_style_bg_opa(row->button, LV_OPA_20, LV_STATE_FOCUSED);
+        lv_obj_set_style_border_width(row->button, 2, LV_STATE_FOCUSED);
+        lv_obj_set_style_border_side(row->button, LV_BORDER_SIDE_FULL, LV_STATE_FOCUSED);
+        lv_obj_set_style_border_color(row->button, lv_color_make(252, 238, 10), LV_STATE_FOCUSED);
+        lv_obj_set_style_border_opa(row->button, LV_OPA_COVER, LV_STATE_FOCUSED);
 		lv_obj_set_hidden(row->button, true);
 		lv_obj_set_event_bubble(row->button, true); // so the player sheet can be dragged in
 		lv_obj_add_event_cb(row->button, row_clicked_cb, LV_EVENT_CLICKED, p);
