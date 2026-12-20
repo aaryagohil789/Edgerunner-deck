@@ -1,5 +1,8 @@
 #include "morepage.h"
 
+#include <stdio.h>
+#include <string.h>
+
 #include "lvgl/lvgl.h"
 
 #include "src/gui/audio/dacpage.h"
@@ -11,35 +14,60 @@
 #include "src/gui/shell/gridpage.h"
 #include "src/gui/shell/icons.h"
 #include "src/gui/shell/settingsrow.h"
+#include "src/system/core/config.h"
 
 lv_obj_t *morepage_screen;
 
+static int resolve_tiles(const grid_entry_t *registry, int reg_count, const char *order_key,
+                         const char *default_order, grid_entry_t *out, int out_cap) {
+        const char *order = config_get("tiles", order_key, default_order);
+        if (!order || !*order) order = default_order;
+
+        char buf[256];
+        snprintf(buf, sizeof(buf), "%s", order);
+
+        int n = 0;
+        char *saveptr = NULL;
+        for (char *tok = strtok_r(buf, ",", &saveptr); tok && n < out_cap; tok = strtok_r(NULL, ",", &saveptr)) {
+                while (*tok == ' ' || *tok == '\t') tok++;
+                size_t len = strlen(tok);
+                while (len > 0 && (tok[len - 1] == ' ' || tok[len - 1] == '\t')) tok[--len] = '\0';
+                if (len == 0) continue;
+
+                char show_key[64];
+                snprintf(show_key, sizeof(show_key), "show_%s", tok);
+                if (!config_get_bool("tiles", show_key, true)) continue;
+
+                for (int i = 0; i < reg_count; i++) {
+                        if (strcmp(registry[i].label, tok) == 0) {
+                                out[n++] = registry[i];
+                                break;
+                        }
+                }
+        }
+        return n;
+}
+
 void morepage_init(gui_config_t *cfg) {
-	const grid_entry_t entries[] = {
-		{"dac", &icon_menu_dac, &dacpage_screen, NULL},
+        const grid_entry_t registry[] = {
+                {"dac", &icon_menu_dac, &dacpage_screen, NULL},
 #if GB_CORE
-		// The Game Boy emulator. Present only when the binary was built with
-		// GB=1 (see the Makefile).
-		{"gearboy", &icon_menu_gearboy, &gearboypage_screen, NULL},
+                {"gearboy", &icon_menu_gearboy, &gearboypage_screen, NULL},
 #endif
-		// An action rather than a screen: the shelf reads the Ebook folder again
-		// every time it is opened, so a book copied onto the card turns up
-		// without a restart.
-		{"books", &icon_menu_books, NULL, ebookpage_open},
-		// An action for the same reason the shelf is one: the listing is read
-		// when the page is entered, so a card that changed under the player
-		// shows what is on it now.
-		{"file_explorer", &icon_menu_file_explorer, NULL, filespage_open},
-		// An action: the artwork is read from the resource tree on the way in.
-		{"flappy_bird", &icon_menu_flappy_bird, NULL, flappybird_open},
-		{"metronome", &icon_menu_metronome, &metronomepage_screen, NULL},
-	};
+                {"books", &icon_menu_books, NULL, ebookpage_open},
+                {"file_explorer", &icon_menu_file_explorer, NULL, filespage_open},
+                {"flappy_bird", &icon_menu_flappy_bird, NULL, flappybird_open},
+                {"metronome", &icon_menu_metronome, &metronomepage_screen, NULL},
+        };
+        const int reg_count = (int)(sizeof(registry) / sizeof(registry[0]));
+        grid_entry_t active[6];
+        int count = resolve_tiles(registry, reg_count, "more_order",
+                                  "dac,gearboy,books,file_explorer,flappy_bird,metronome", active, reg_count);
+        if (count == 0) {
+                memcpy(active, registry, sizeof(registry));
+                count = reg_count;
+        }
 
-	// Two columns by three rows, like the Music and Wireless pages, so a tile
-	// here is exactly the size of a tile there. The grid is laid out as full
-	// even with fewer entries, so the only tile sits where it would with six --
-	// top left -- instead of floating in the middle of a page of its own.
-	gridpage_build(morepage_screen, cfg, entries, (int)(sizeof(entries) / sizeof(entries[0])), 2, 3, true);
-
-	settingsrow_title(morepage_screen, cfg, "more");
+        gridpage_build(morepage_screen, cfg, active, count, 2, 3, true);
+        settingsrow_title(morepage_screen, cfg, "more");
 }
