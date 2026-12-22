@@ -80,6 +80,7 @@
 #include "src/gui/shell/icons.h"
 #include "src/gui/shell/theme.h"
 #include "src/gui/shell/toast.h"
+#include "src/gui/shell/ach_toast.h" /* achievements */
 #include "src/gui/shell/topbar.h"
 #include "src/gui/shell/volume_overlay.h"
 #include "src/gui/wireless/wifisettings.h"
@@ -775,6 +776,7 @@ void gui_init(gui_config_t *cfg) {
 	powersettings_init(cfg);
 	confirm_init(cfg);
 	toast_init(cfg);
+	ach_toast_init(cfg); /* achievements */
 	lowbattery_init(cfg);
 
 	// The screensaver is drawn both when the panel goes dark (so the wake opens

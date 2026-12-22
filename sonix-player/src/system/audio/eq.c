@@ -1,4 +1,5 @@
 #include "eq.h"
+#include "src/system/achievements.h" /* achievements */
 
 #include <dirent.h>
 #include <errno.h>
@@ -1010,7 +1011,9 @@ bool peq_preset_save(const char *name) {
 
 	char path[700];
 	snprintf(path, sizeof(path), "%s/%s.txt", peq_preset_dir, name);
-	return peq_write_apo(path, peq_bands, peq_preamp_tenths);
+	bool ok = peq_write_apo(path, peq_bands, peq_preamp_tenths);
+	if (ok) achievements_on_peq_saved(); /* achievements */
+	return ok;
 }
 
 bool peq_preset_load(const char *name, int *ignored) {

@@ -2,6 +2,7 @@
 
 #include "src/system/audio/alsa-controls.h"
 #include "src/system/audio/audio.h"
+#include "src/system/achievements.h" /* achievements */
 #include "src/system/audio/readahead.h"
 #include "src/system/audio/replaygain.h"
 #include "src/system/core/config.h"
@@ -1439,6 +1440,7 @@ bool device_state_next(char *out_path, size_t out_size) {
 	if (!playlist_next(path, sizeof(path)))
 		return false;
 
+	achievements_on_skip(); /* achievements */
 	load_and_play(path);
 
 	if (out_path && out_size > 0) {

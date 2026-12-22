@@ -58,6 +58,7 @@
 #include "src/system/listenbrainz/listenbrainz.h"
 #include "src/system/library/library.h"
 #include "src/system/library/playcount.h"
+#include "src/system/achievements.h" /* achievements */
 #include "src/system/core/logging.h"
 #include "src/system/playback/playlist.h"
 #include "src/system/library/playlists.h"
@@ -2224,6 +2225,7 @@ int main(int argc, char **argv) {
 
 	// Following what is played, for the play counts and the scrobblers. Its
 	// own timer, so it runs whichever settings pages are built.
+	achievements_init(); /* achievements */
 	playcount_init();
 
 	// "Rotate screen", as it was left. After gui_init so there are screens to

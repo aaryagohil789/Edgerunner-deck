@@ -36,6 +36,7 @@
 #include "src/system/gearboy/gearboy.h"
 #include "src/system/streaming/radio.h"
 #include "src/system/audio/audio.h"
+#include "src/system/achievements.h" /* achievements */
 #include "src/system/audio/readahead.h"
 #include "src/system/playback/audiobook.h"
 #include "src/system/playback/device_state.h"
@@ -4304,6 +4305,7 @@ static void handle_track_finished(void) {
 		return;
 	}
 
+	achievements_on_track_finished(path); /* achievements */
 	if (device_state_advance_auto(NULL, 0)) {
 		refresh_now_playing();
 	} else {

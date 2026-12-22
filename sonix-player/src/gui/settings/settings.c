@@ -5,6 +5,7 @@
 
 #include "lvgl/lvgl.h"
 
+#include "src/gui/settings/ach_page.h" /* achievements */
 #include "src/gui/settings/appearance.h"
 #include "src/gui/settings/ccsettings.h"
 #include "src/gui/shell/confirm.h"
@@ -556,6 +557,7 @@ void settings_init(gui_config_t *cfg) {
 	build_screen_page(cfg);
 	build_other_page(cfg);
 	build_keyboard_page(cfg);
+	ach_page_init(cfg); /* achievements */
 
 	// In groups, like Music: how it looks, how it is driven, the device.
 	settingsrow_heading(container, "settings_section_personal");
@@ -572,6 +574,7 @@ void settings_init(gui_config_t *cfg) {
 	settingsrow_add(container, "date_and_time", NULL, clock_clicked_cb, NULL);
 	settingsrow_add(container, "power", NULL, switch_screen_cb, powersettings_screen);
 	settingsrow_add(container, "system", NULL, switch_screen_cb, systempage_screen);
+	settingsrow_add(container, "Street Cred", NULL, switch_screen_cb, ach_page_screen); /* achievements */
 	// Hidden until the build number in System > Info is tapped five times.
 	// Built regardless, so unlocking is a visibility change rather than a
 	// rebuild of the page.

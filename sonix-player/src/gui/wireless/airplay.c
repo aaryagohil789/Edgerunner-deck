@@ -93,7 +93,6 @@ static void refresh(void) {
 		show(wifi_row);
 		return;
 	}
-	lv_obj_remove_local_style_prop(status_label, LV_STYLE_TEXT_COLOR, 0);
 
 	lv_obj_remove_state(toggle, LV_STATE_DISABLED);
 	hide(wifi_row);

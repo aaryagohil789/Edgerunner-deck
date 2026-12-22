@@ -7,6 +7,7 @@
 #include "lvgl/lvgl.h"
 
 #include "src/system/audio/audio.h"
+#include "src/system/achievements.h" /* achievements */
 #include "src/system/lastfm/lastfm.h"
 #include "src/system/library/library.h"
 #include "src/system/listenbrainz/listenbrainz.h"
@@ -123,6 +124,9 @@ static void tick_cb(lv_timer_t *timer) {
 	bool skip = radio_is_active() || audiobook_is_playing() || podcastcache_is_episode(file);
 
 	double t = boot_seconds();
+	static double ach_last_tick; /* achievements */
+	double dt = ach_last_tick > 0 ? (t - ach_last_tick) : 0.0; /* achievements */
+	ach_last_tick = t; /* achievements */
 	bool same = play.file[0] && strcmp(play.file, file) == 0;
 	bool again = same && position < AGAIN_NEAR_START_SECS && position + AGAIN_BACK_SECS < play.last_position;
 
@@ -142,6 +146,7 @@ static void tick_cb(lv_timer_t *timer) {
 		play.last_position = position;
 	}
 
+	achievements_tick(file, playing && !skip, play.artist, play.title, play.album, dt); /* achievements */
 	bool live = play.file[0] != '\0';
 	bool counts = false;
 	if (live) {
