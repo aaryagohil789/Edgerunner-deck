@@ -169,6 +169,37 @@ static void refresh_theme(void) {
 	}
 }
 
+
+static void style_confirm_btn(lv_obj_t *btn, lv_obj_t *label, bool is_danger) {
+	if (!btn || !label) return;
+	lv_obj_remove_style(btn, &theme_style_switch, 0);
+	lv_color_t base = is_danger ? lv_color_hex(0xFF003C) : lv_color_hex(0x00F0FF);
+	lv_color_t active = is_danger ? lv_color_hex(0xFF003C) : lv_color_hex(0xFCEE0A);
+
+	lv_obj_set_style_bg_color(btn, base, 0);
+	lv_obj_set_style_bg_opa(btn, LV_OPA_20, 0);
+	lv_obj_set_style_border_color(btn, base, 0);
+	lv_obj_set_style_border_opa(btn, LV_OPA_80, 0);
+	lv_obj_set_style_border_width(btn, 2, 0);
+
+	lv_obj_set_style_bg_color(btn, active, LV_STATE_FOCUSED);
+	lv_obj_set_style_bg_opa(btn, is_danger ? LV_OPA_30 : LV_OPA_20, LV_STATE_FOCUSED);
+	lv_obj_set_style_border_color(btn, active, LV_STATE_FOCUSED);
+	lv_obj_set_style_border_opa(btn, LV_OPA_COVER, LV_STATE_FOCUSED);
+	lv_obj_set_style_border_width(btn, 2, LV_STATE_FOCUSED);
+
+	lv_obj_set_style_bg_color(btn, active, LV_STATE_PRESSED);
+	lv_obj_set_style_bg_opa(btn, is_danger ? LV_OPA_40 : LV_OPA_30, LV_STATE_PRESSED);
+	lv_obj_set_style_border_color(btn, active, LV_STATE_PRESSED);
+	lv_obj_set_style_border_opa(btn, LV_OPA_COVER, LV_STATE_PRESSED);
+	lv_obj_set_style_border_width(btn, 2, LV_STATE_PRESSED);
+
+	lv_obj_set_style_text_color(label, base, 0);
+	lv_obj_set_style_text_color(btn, base, 0);
+	lv_obj_set_style_text_color(btn, active, LV_STATE_FOCUSED);
+	lv_obj_set_style_text_color(btn, active, LV_STATE_PRESSED);
+}
+
 void confirm_show(const char *title, const char *message, const char *ok_text, void (*on_ok)(void *user),
 				  void *user) {
 	if (!veil) {
@@ -189,6 +220,12 @@ void confirm_show(const char *title, const char *message, const char *ok_text, v
 	// Repaint on the way up too, in case the theme changed while the dialog was
 	// hidden.
 	refresh_theme();
+	lv_obj_set_style_text_color(title_label, lv_color_hex(0xFCEE0A), 0);
+	lv_obj_set_style_text_color(message_label, lv_color_hex(0xFF003C), 0);
+	bool is_reset_step2 = (title && strcmp(title, "system_are_you_sure") == 0) ||
+		(ok_text && strcmp(ok_text, "system_reset_2") == 0);
+	style_confirm_btn(cancel_btn, cancel_label, !is_reset_step2);
+	style_confirm_btn(ok_btn, ok_label, is_reset_step2);
 
 	if (cancel_btn) {
 		lv_obj_set_hidden(cancel_btn, false);

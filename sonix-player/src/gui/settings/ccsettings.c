@@ -169,11 +169,9 @@ static void drop_line_show(target_t t) {
 
 static void carried_look(int index, bool on) {
 	lv_obj_t *row = entries[index].row;
-	lv_obj_set_style_border_width(row, on ? 2 : 0, 0);
-	if (on) {
-		lv_obj_set_style_border_color(row, theme()->accent, 0);
-		lv_obj_set_style_border_opa(row, LV_OPA_COVER, 0);
-	}
+	lv_obj_set_style_border_width(row, on ? 2 : 1, 0);
+	lv_obj_set_style_border_color(row, on ? lv_color_hex(0xFCEE0A) : lv_color_hex(0x00F0FF), 0);
+	lv_obj_set_style_border_opa(row, on ? LV_OPA_COVER : LV_OPA_50, 0);
 }
 
 // The gap is counted with the carried row in place; once it is lifted out,
@@ -287,6 +285,7 @@ static lv_obj_t *make_heading(lv_obj_t *parent, const char *tag, int y) {
 	lv_obj_t *label = lv_label_create(parent);
 	lv_label_set_text(label, tr(tag));
 	lv_obj_add_style(label, &theme_style_text_dim, 0);
+	lv_obj_set_style_text_color(label, lv_color_hex(0xFF003C), 0);
 	lv_obj_set_style_text_font(label, &font_ui_22, 0);
 	lv_obj_set_pos(label, 4, y + 10);
 	return label;
@@ -297,8 +296,12 @@ static void make_row(entry_t *entry, int width) {
 	lv_obj_set_size(row, width, ROW_HEIGHT);
 	lv_obj_set_x(row, 0);
 	lv_obj_add_style(row, &theme_style_card, 0);
-	lv_obj_set_style_radius(row, ROW_RADIUS, 0);
-	lv_obj_set_style_border_width(row, 0, 0);
+	lv_obj_set_style_radius(row, 2, 0);
+	lv_obj_set_style_bg_color(row, lv_color_hex(0x00F0FF), 0);
+	lv_obj_set_style_bg_opa(row, LV_OPA_10, 0);
+	lv_obj_set_style_border_color(row, lv_color_hex(0x00F0FF), 0);
+	lv_obj_set_style_border_opa(row, LV_OPA_50, 0);
+	lv_obj_set_style_border_width(row, 1, 0);
 	lv_obj_set_style_shadow_width(row, 0, 0);
 	lv_obj_set_style_pad_hor(row, ROW_PAD, 0);
 	lv_obj_set_style_pad_ver(row, 0, 0);
@@ -314,11 +317,13 @@ static void make_row(entry_t *entry, int width) {
 	entry->icon = lv_image_create(box);
 	lv_obj_add_style(entry->icon, &theme_style_icon, 0);
 	lv_obj_set_style_image_recolor_opa(entry->icon, LV_OPA_COVER, 0);
+	lv_obj_set_style_image_recolor(entry->icon, lv_color_hex(0x00F0FF), 0);
 	lv_obj_center(entry->icon);
 
 	entry->name = lv_label_create(row);
 	lv_obj_add_style(entry->name, &theme_style_text, 0);
 	lv_obj_set_style_text_font(entry->name, &font_ui_24, 0);
+	lv_obj_set_style_text_color(entry->name, lv_color_hex(0x00F0FF), 0);
 	lv_label_set_long_mode(entry->name, LV_LABEL_LONG_DOT);
 	lv_obj_set_width(entry->name, width - ROW_PAD - ICON_BOX - 16 - GRIP_SPACE);
 	lv_obj_align(entry->name, LV_ALIGN_LEFT_MID, ICON_BOX + 16, 0);
@@ -342,6 +347,7 @@ static void make_row(entry_t *entry, int width) {
 	lv_image_set_src(grip_icon, &icon_grip);
 	lv_obj_add_style(grip_icon, &theme_style_icon, 0);
 	lv_obj_set_style_image_recolor_opa(grip_icon, LV_OPA_COVER, 0);
+	lv_obj_set_style_image_recolor(grip_icon, lv_color_hex(0xFCEE0A), 0);
 	lv_obj_center(grip_icon);
 
 	lv_obj_add_event_cb(entry->grip, drag_cb, LV_EVENT_PRESSED, NULL);
@@ -356,7 +362,7 @@ void ccsettings_init(gui_config_t *cfg) {
 
 	page = settingsrow_page(ccsettings_screen, cfg, "control_centre");
 
-	int width = cfg->screen_width - 2 * cfg->padding;
+	int width = 384 - 2 * cfg->padding;
 
 	body = lv_obj_create(page);
 	lv_obj_set_width(body, width);
@@ -372,6 +378,7 @@ void ccsettings_init(gui_config_t *cfg) {
 	// How many of the sixteen places are taken, level with the first heading.
 	in_use_count = lv_label_create(body);
 	lv_obj_add_style(in_use_count, &theme_style_text_dim, 0);
+	lv_obj_set_style_text_color(in_use_count, lv_color_hex(0xFF003C), 0);
 	lv_obj_set_style_text_font(in_use_count, &font_ui_22, 0);
 	lv_obj_align(in_use_count, LV_ALIGN_TOP_RIGHT, -4, 10);
 

@@ -5,6 +5,7 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+#include "src/themes/lv_theme_private.h"
 
 lv_style_t theme_style_screen;
 lv_style_t theme_style_panel;
@@ -71,7 +72,7 @@ static theme_palette_t *active = &palette_dark;
 static const lv_color_t ACCENT_COLORS[THEME_ACCENT_COUNT] = {
 	LV_COLOR_MAKE(53, 132, 228), // blue (#3584e4, the default)
 	LV_COLOR_MAKE(255, 120, 0),  // orange (#ff7800)
-	LV_COLOR_MAKE(229, 165, 10), // yellow (#e5a50a)
+	LV_COLOR_MAKE(252, 238, 10), // neon yellow (#fcee0a)
 	LV_COLOR_MAKE(46, 194, 126), // green (#2ec27e)
 	LV_COLOR_MAKE(145, 65, 172), // purple (#9141ac)
 	LV_COLOR_MAKE(213, 97, 153), // pink (#d56199)
@@ -171,10 +172,19 @@ static void apply_palette(void) {
 
 	lv_style_set_bg_color(&theme_style_panel, active->panel);
 
-	lv_style_set_bg_color(&theme_style_card, active->surface);
+	lv_style_set_bg_color(&theme_style_card, lv_color_hex(0x00F0FF));
+	lv_style_set_bg_opa(&theme_style_card, LV_OPA_10);
+	lv_style_set_border_color(&theme_style_card, lv_color_hex(0x00F0FF));
+	lv_style_set_border_opa(&theme_style_card, LV_OPA_50);
+	lv_style_set_border_width(&theme_style_card, 1);
+	lv_style_set_radius(&theme_style_card, 2);
 	lv_style_set_text_color(&theme_style_card, active->text_primary);
 
-	lv_style_set_bg_color(&theme_style_card_pressed, active->surface_pressed);
+	lv_style_set_bg_color(&theme_style_card_pressed, lv_color_hex(0xFCEE0A));
+	lv_style_set_bg_opa(&theme_style_card_pressed, LV_OPA_20);
+	lv_style_set_border_color(&theme_style_card_pressed, lv_color_hex(0xFCEE0A));
+	lv_style_set_border_width(&theme_style_card_pressed, 2);
+	lv_style_set_border_opa(&theme_style_card_pressed, LV_OPA_COVER);
 
 	lv_style_set_text_color(&theme_style_text, active->text_primary);
 	lv_style_set_text_color(&theme_style_text_dim, active->text_secondary);
@@ -188,7 +198,35 @@ static void apply_palette(void) {
 	lv_style_set_bg_color(&theme_style_slider_track, active->text_secondary);
 }
 
+static lv_style_t theme_style_scrollbar;
+static lv_theme_t cyber_scrollbar_theme;
+
+static void cyber_scrollbar_apply_cb(lv_theme_t *th, lv_obj_t *obj) {
+	(void)th;
+	if (lv_obj_check_type(obj, &lv_label_class) || lv_obj_check_type(obj, &lv_image_class)) {
+		lv_obj_set_scrollbar_mode(obj, LV_SCROLLBAR_MODE_OFF);
+		lv_obj_set_style_bg_opa(obj, LV_OPA_TRANSP, LV_PART_SCROLLBAR);
+		return;
+	}
+	lv_obj_add_style(obj, &theme_style_scrollbar, LV_PART_SCROLLBAR);
+}
+
 void theme_init(void) {
+	lv_style_init(&theme_style_scrollbar);
+	lv_style_set_bg_color(&theme_style_scrollbar, lv_color_hex(0xFF003C));
+	lv_style_set_bg_opa(&theme_style_scrollbar, LV_OPA_80);
+	lv_style_set_radius(&theme_style_scrollbar, 1);
+	lv_style_set_width(&theme_style_scrollbar, 4);
+
+	lv_display_t *disp = lv_display_get_default();
+	if (disp) {
+		lv_theme_t *base = lv_display_get_theme(disp);
+		cyber_scrollbar_theme = *base;
+		lv_theme_set_parent(&cyber_scrollbar_theme, base);
+		lv_theme_set_apply_cb(&cyber_scrollbar_theme, cyber_scrollbar_apply_cb);
+		lv_display_set_theme(disp, &cyber_scrollbar_theme);
+	}
+
 	lv_style_init(&theme_style_screen);
 	lv_style_set_bg_opa(&theme_style_screen, LV_OPA_COVER);
 
@@ -196,7 +234,9 @@ void theme_init(void) {
 	lv_style_set_bg_opa(&theme_style_panel, LV_OPA_COVER);
 
 	lv_style_init(&theme_style_card);
-	lv_style_set_bg_opa(&theme_style_card, LV_OPA_COVER);
+	lv_style_set_bg_opa(&theme_style_card, LV_OPA_10);
+	lv_style_set_border_width(&theme_style_card, 1);
+	lv_style_set_radius(&theme_style_card, 2);
 
 	lv_style_init(&theme_style_card_pressed);
 	lv_style_set_bg_opa(&theme_style_card_pressed, LV_OPA_COVER);

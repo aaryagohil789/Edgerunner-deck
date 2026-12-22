@@ -814,12 +814,12 @@ static void pump_pace(void) {
 static void refresh(void) {
 	if (!link_available()) {
 		lv_label_set_text(status_label, tr("sonixlink_needs_wifi_or_bluetooth"));
-		lv_obj_set_style_text_color(status_label, theme()->text_primary, 0);
+		lv_obj_set_style_text_color(status_label, lv_color_hex(0xFF003C), 0);
 		lv_obj_add_state(toggle, LV_STATE_DISABLED);
 		show(links_row);
 		return;
 	}
-	lv_obj_remove_local_style_prop(status_label, LV_STYLE_TEXT_COLOR, 0);
+	// keep status_label red across states
 	lv_obj_remove_state(toggle, LV_STATE_DISABLED);
 	hide(links_row);
 
@@ -921,6 +921,7 @@ void sonixlink_page_init(gui_config_t *cfg) {
 	sonixlink_set_card_root(sd_root);
 
 	lv_obj_t *container = settingsrow_page(sonixlink_screen, cfg, "sonixlink");
+	lv_obj_set_scrollbar_mode(container, LV_SCROLLBAR_MODE_OFF);
 
 	settingsrow_toggle(container, "sonixlink", &toggle, toggle_changed_cb);
 
@@ -932,6 +933,7 @@ void sonixlink_page_init(gui_config_t *cfg) {
 	lv_obj_set_width(status_label, lv_pct(100));
 	lv_label_set_long_mode(status_label, LV_LABEL_LONG_WRAP);
 	lv_obj_add_style(status_label, &theme_style_text_dim, 0);
+	lv_obj_set_style_text_color(status_label, lv_color_hex(0xFF003C), 0);
 	lv_obj_set_style_text_font(status_label, &font_ui_22, 0);
 	lv_obj_set_style_text_align(status_label, LV_TEXT_ALIGN_CENTER, 0);
 	lv_obj_set_style_pad_hor(status_label, 4, 0);
@@ -943,7 +945,7 @@ void sonixlink_page_init(gui_config_t *cfg) {
 	lv_obj_remove_style_all(links_row);
 	lv_obj_set_size(links_row, lv_pct(100), LV_SIZE_CONTENT);
 	lv_obj_set_flex_flow(links_row, LV_FLEX_FLOW_ROW);
-	lv_obj_set_style_pad_column(links_row, 12, 0);
+	lv_obj_set_style_pad_column(links_row, 8, 0);
 	lv_obj_set_style_margin_top(links_row, 16, 0);
 	lv_obj_set_scrollable(links_row, false);
 	lv_obj_set_event_bubble(links_row, true);
@@ -953,6 +955,26 @@ void sonixlink_page_init(gui_config_t *cfg) {
 	lv_obj_set_flex_grow(wifi_half, 1);
 	lv_obj_set_width(bluetooth_half, 1);
 	lv_obj_set_flex_grow(bluetooth_half, 1);
+	lv_obj_t *halves[2] = {wifi_half, bluetooth_half};
+	for (int h = 0; h < 2; h++) {
+		lv_obj_set_style_bg_color(halves[h], lv_color_hex(0x0A0E14), 0);
+		lv_obj_set_style_bg_opa(halves[h], LV_OPA_COVER, 0);
+		lv_obj_set_style_border_color(halves[h], lv_color_hex(0x00F0FF), 0);
+		lv_obj_set_style_border_width(halves[h], 1, 0);
+		lv_obj_set_style_radius(halves[h], 0, 0);
+		lv_obj_set_style_pad_hor(halves[h], 10, 0);
+		lv_obj_set_style_pad_column(halves[h], 6, 0);
+		for (uint32_t i = 0; i < lv_obj_get_child_count(halves[h]); i++) {
+			lv_obj_t *ch = lv_obj_get_child(halves[h], i);
+			if (lv_obj_check_type(ch, &lv_label_class)) {
+				lv_obj_set_style_text_font(ch, &font_ui_20, 0);
+				lv_obj_set_style_text_color(ch, lv_color_hex(0x00F0FF), 0);
+			} else if (lv_obj_check_type(ch, &lv_image_class)) {
+				lv_obj_set_style_image_recolor(ch, lv_color_hex(0xFF003C), 0);
+				lv_obj_set_style_image_recolor_opa(ch, LV_OPA_COVER, 0);
+			}
+		}
+	}
 	hide(links_row);
 
 	page_timer = lv_timer_create(page_poll_cb, PAGE_POLL_MS, NULL);

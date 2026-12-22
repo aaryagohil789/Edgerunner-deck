@@ -112,6 +112,7 @@ static void sd_refresh(void) {
 	sysinfo_storage_t usage;
 	if (!sysinfo_sd_usage(&usage) || !usage.present) {
 		lv_label_set_text(sd_value, tr("system_no_card"));
+	lv_obj_set_style_text_color(sd_value, lv_color_hex(0xFF003C), 0);
 		lv_obj_set_hidden(sd_bar, true);
 		return;
 	}
@@ -195,6 +196,16 @@ static void build_tapped_cb(lv_event_t *e) {
 static lv_obj_t *info_row(lv_obj_t *parent, const char *name, lv_obj_t **value_out) {
 	lv_obj_t *row = settingsrow_add(parent, name, value_out, NULL, NULL);
 	lv_obj_set_clickable(row, false);
+	lv_obj_set_height(row, LV_SIZE_CONTENT);
+	lv_obj_set_flex_flow(row, LV_FLEX_FLOW_COLUMN);
+	lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+	lv_obj_set_style_pad_row(row, 4, 0);
+	lv_obj_set_style_pad_ver(row, 12, 0);
+	if (value_out && *value_out) {
+		lv_obj_set_style_text_font(*value_out, &font_ui_20, 0);
+		lv_obj_set_width(*value_out, lv_pct(100));
+		lv_obj_set_style_text_align(*value_out, LV_TEXT_ALIGN_LEFT, 0);
+	}
 	return row;
 }
 
@@ -210,6 +221,29 @@ static void sysinfo_loaded_cb(lv_event_t *e) {
 // The usage bar is redrawn with the new palette.
 static void refresh_theme(void) { sd_refresh(); }
 
+
+static void stack_about_row(lv_obj_t *row, lv_obj_t *value) {
+	if (!row || !value) return;
+	lv_obj_set_height(row, LV_SIZE_CONTENT);
+	lv_obj_set_style_min_height(row, 64, 0);
+	lv_obj_set_style_pad_ver(row, 12, 0);
+	lv_obj_set_style_pad_hor(row, 18, 0);
+	lv_obj_set_flex_flow(row, LV_FLEX_FLOW_COLUMN);
+	lv_obj_set_flex_align(row, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+	lv_obj_set_style_pad_row(row, 6, 0);
+
+	// Make title and value span full width so they never overlap
+	for (uint32_t i = 0; i < lv_obj_get_child_count(row); i++) {
+		lv_obj_t *c = lv_obj_get_child(row, (int32_t)i);
+		lv_obj_set_width(c, lv_pct(100));
+		lv_obj_set_style_text_align(c, LV_TEXT_ALIGN_LEFT, 0);
+		lv_label_set_long_mode(c, LV_LABEL_LONG_WRAP);
+		lv_obj_set_style_max_width(c, lv_pct(100), 0);
+	}
+	lv_obj_set_style_text_color(value, lv_color_hex(0xFF003C), 0);
+	lv_obj_set_style_text_font(value, &font_ui_18, 0);
+}
+
 static void build_sysinfo_page(gui_config_t *cfg) {
 	lv_obj_t *container = settingsrow_page(sysinfo_screen, cfg, "system_about");
 
@@ -221,11 +255,13 @@ static void build_sysinfo_page(gui_config_t *cfg) {
 	info_row(container, "system_device", &device_value);
 	const char *device = sysinfo_device_name();
 	lv_label_set_text(device_value, device[0] ? device : "\xE2\x80\x94");
+	lv_obj_set_style_text_color(device_value, lv_color_hex(0xFF003C), 0);
 
 	lv_obj_t *dac_value = NULL;
 	info_row(container, "dac", &dac_value);
 	const char *dac = sysinfo_dac_info();
 	lv_label_set_text(dac_value, dac[0] ? dac : "\xE2\x80\x94");
+	lv_obj_set_style_text_color(dac_value, lv_color_hex(0xFF003C), 0);
 
 	// The serial number, from the SoC efuse: the same one printed on the box
 	// ("R3PII" plus the first eight hex digits of the chip id). Not translated,
@@ -234,14 +270,14 @@ static void build_sysinfo_page(gui_config_t *cfg) {
 	info_row(container, "system_serial_number", &serial_value);
 	const char *sn = sysinfo_serial_number();
 	lv_label_set_text(serial_value, sn[0] ? sn : "\xE2\x80\x94");
+	lv_obj_set_style_text_color(serial_value, lv_color_hex(0xFF003C), 0);
 
 	// --- microSD card: value on the right, bar underneath ---
 	lv_obj_t *sd_card = lv_obj_create(container);
 	lv_obj_set_width(sd_card, lv_pct(100));
-	lv_obj_set_height(sd_card, 116);
+	lv_obj_set_height(sd_card, 132);
 	lv_obj_add_style(sd_card, &theme_style_card, 0);
-	lv_obj_set_style_radius(sd_card, 12, 0);
-	lv_obj_set_style_border_width(sd_card, 0, 0);
+	lv_obj_set_style_radius(sd_card, 2, 0);
 	lv_obj_set_style_shadow_width(sd_card, 0, 0);
 	lv_obj_set_style_pad_hor(sd_card, 20, 0);
 	lv_obj_set_style_pad_ver(sd_card, 16, 0);
@@ -257,7 +293,8 @@ static void build_sysinfo_page(gui_config_t *cfg) {
 	sd_value = lv_label_create(sd_card);
 	lv_obj_add_style(sd_value, &theme_style_text_dim, 0);
 	lv_obj_set_style_text_font(sd_value, &font_ui_20, 0);
-	lv_obj_align(sd_value, LV_ALIGN_TOP_RIGHT, 0, 0);
+	lv_obj_set_style_text_color(sd_value, lv_color_hex(0xFF003C), 0);
+	lv_obj_align(sd_value, LV_ALIGN_TOP_LEFT, 0, 34);
 	lv_label_set_text(sd_value, "");
 
 	sd_bar = lv_bar_create(sd_card);
@@ -278,13 +315,15 @@ static void build_sysinfo_page(gui_config_t *cfg) {
 	lv_obj_t *os_row = settingsrow_add(container, "system_operating_system_version", &os_value, NULL, NULL);
 	const char *os = sysinfo_os_version();
 	lv_label_set_text(os_value, os[0] ? os : "\xE2\x80\x94"); // em dash
+	stack_about_row(os_row, os_value);
 	easteregg_attach(os_row);
 
 	// Five taps reveal the developer options.
 	lv_obj_t *build_value = NULL;
-	settingsrow_add(container, "system_build_number", &build_value, build_tapped_cb, NULL);
+	lv_obj_t *build_row = settingsrow_add(container, "system_build_number", &build_value, build_tapped_cb, NULL);
 	const char *build = sysinfo_build_version();
 	lv_label_set_text(build_value, build[0] ? build : "\xE2\x80\x94");
+	stack_about_row(build_row, build_value);
 
 	lv_obj_add_event_cb(sysinfo_screen, sysinfo_loaded_cb, LV_EVENT_SCREEN_LOADED, NULL);
 	switcher_attach_back_gesture(sysinfo_screen);

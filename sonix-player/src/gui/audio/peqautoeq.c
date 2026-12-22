@@ -812,11 +812,13 @@ static void build_pages(gui_config_t *config) {
 	lv_obj_set_style_border_width(update_btn, 0, 0);
 	lv_obj_set_style_shadow_width(update_btn, 0, 0);
 	lv_obj_set_style_pad_all(update_btn, 0, 0);
-	lv_obj_align(update_btn, LV_ALIGN_TOP_RIGHT, -config->padding, config->padding + config->top_bar_height);
+	lv_obj_align(update_btn, LV_ALIGN_TOP_RIGHT, -38, 60);
 	lv_obj_add_event_cb(update_btn, update_database, LV_EVENT_CLICKED, NULL);
 	lv_obj_t *update_icon = lv_image_create(update_btn);
 	lv_image_set_src(update_icon, &icon_autoeq_update);
 	lv_obj_add_style(update_icon, &theme_style_icon, 0);
+	lv_obj_set_style_image_recolor(update_icon, lv_color_hex(0xFF003C), 0);
+	lv_obj_set_style_image_recolor_opa(update_icon, LV_OPA_COVER, 0);
 	lv_obj_center(update_icon);
 
 	search_keyboard = keyboard_create(search_screen, config->screen_width, 316, search_field, &icon_search, NULL, search_accept, NULL);

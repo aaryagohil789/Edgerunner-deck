@@ -48,8 +48,12 @@ lv_obj_t *tabbar_create(tabbar_t *t, lv_obj_t *parent) {
 	lv_obj_remove_style_all(t->bar);
 	lv_obj_set_size(t->bar, lv_pct(100), LV_SIZE_CONTENT);
 	lv_obj_add_style(t->bar, &theme_style_card, 0);
-	lv_obj_set_style_radius(t->bar, 14, 0);
-	lv_obj_set_style_border_width(t->bar, 0, 0);
+	lv_obj_set_style_radius(t->bar, 2, 0);
+	lv_obj_set_style_bg_color(t->bar, lv_color_hex(0x00F0FF), 0);
+	lv_obj_set_style_bg_opa(t->bar, LV_OPA_10, 0);
+	lv_obj_set_style_border_color(t->bar, lv_color_hex(0x00F0FF), 0);
+	lv_obj_set_style_border_opa(t->bar, LV_OPA_50, 0);
+	lv_obj_set_style_border_width(t->bar, 1, 0);
 	lv_obj_set_style_shadow_width(t->bar, 0, 0);
 	lv_obj_set_style_pad_all(t->bar, TROUGH_PAD, 0);
 	lv_obj_set_style_pad_column(t->bar, TROUGH_PAD, 0);
@@ -68,7 +72,7 @@ lv_obj_t *tabbar_add(tabbar_t *t, const char *text, lv_event_cb_t cb, void *user
 	}
 	lv_obj_t *tab = lv_btn_create(t->bar);
 	lv_obj_set_size(tab, LV_SIZE_CONTENT, TAB_HEIGHT);
-	lv_obj_set_style_radius(tab, 10, 0);
+	lv_obj_set_style_radius(tab, 2, 0);
 	lv_obj_set_style_shadow_width(tab, 0, 0);
 	lv_obj_set_style_border_width(tab, 0, 0);
 	lv_obj_set_style_pad_hor(tab, TAB_PAD, 0);
@@ -95,12 +99,26 @@ void tabbar_set_active(tabbar_t *t, int index) {
 	t->active = index;
 	for (int i = 0; i < t->count; i++) {
 		bool on = i == index;
-		lv_obj_set_style_bg_opa(t->tabs[i], on ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
-		lv_obj_set_style_bg_color(t->tabs[i], theme()->accent, 0);
-		// Pressed, an idle tab darkens as a row would.
-		lv_obj_set_style_bg_opa(t->tabs[i], LV_OPA_COVER, LV_STATE_PRESSED);
-		lv_obj_set_style_bg_color(t->tabs[i], on ? theme()->accent : theme()->surface_pressed, LV_STATE_PRESSED);
-		lv_obj_set_style_text_color(t->labels[i], on ? lv_color_white() : theme()->text_primary, 0);
+		lv_obj_set_style_bg_color(t->tabs[i], lv_color_hex(0x00F0FF), 0);
+		lv_obj_set_style_bg_opa(t->tabs[i], on ? LV_OPA_20 : LV_OPA_TRANSP, 0);
+		lv_obj_set_style_border_color(t->tabs[i], lv_color_hex(0x00F0FF), 0);
+		lv_obj_set_style_border_opa(t->tabs[i], on ? LV_OPA_80 : LV_OPA_30, 0);
+		lv_obj_set_style_border_width(t->tabs[i], on ? 2 : 1, 0);
+		// Focused / pressed shifts to acid yellow.
+		lv_obj_set_style_bg_color(t->tabs[i], lv_color_hex(0xFCEE0A), LV_STATE_FOCUSED);
+		lv_obj_set_style_bg_opa(t->tabs[i], LV_OPA_20, LV_STATE_FOCUSED);
+		lv_obj_set_style_border_color(t->tabs[i], lv_color_hex(0xFCEE0A), LV_STATE_FOCUSED);
+		lv_obj_set_style_border_opa(t->tabs[i], LV_OPA_COVER, LV_STATE_FOCUSED);
+		lv_obj_set_style_border_width(t->tabs[i], 2, LV_STATE_FOCUSED);
+		lv_obj_set_style_bg_color(t->tabs[i], lv_color_hex(0xFCEE0A), LV_STATE_PRESSED);
+		lv_obj_set_style_bg_opa(t->tabs[i], LV_OPA_30, LV_STATE_PRESSED);
+		lv_obj_set_style_border_color(t->tabs[i], lv_color_hex(0xFCEE0A), LV_STATE_PRESSED);
+		lv_obj_set_style_border_opa(t->tabs[i], LV_OPA_COVER, LV_STATE_PRESSED);
+		lv_obj_set_style_border_width(t->tabs[i], 2, LV_STATE_PRESSED);
+		lv_obj_set_style_text_color(t->labels[i], lv_color_hex(0x00F0FF), 0);
+		lv_obj_set_style_text_color(t->tabs[i], lv_color_hex(0x00F0FF), 0);
+		lv_obj_set_style_text_color(t->tabs[i], lv_color_hex(0xFCEE0A), LV_STATE_FOCUSED);
+		lv_obj_set_style_text_color(t->tabs[i], lv_color_hex(0xFCEE0A), LV_STATE_PRESSED);
 		bool off = lv_obj_has_state(t->tabs[i], LV_STATE_DISABLED);
 		lv_obj_set_style_opa(t->tabs[i], off ? LV_OPA_40 : LV_OPA_COVER, 0);
 	}

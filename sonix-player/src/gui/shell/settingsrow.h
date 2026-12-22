@@ -164,3 +164,5 @@ void settingsrow_duration_set_minutes(settingsrow_duration_t *d, int minutes);
 void settingsrow_duration_repaint(settingsrow_duration_t *d);
 
 #endif /* SETTINGSROW_H */
+
+void settingsrow_reset_scroll(lv_obj_t *screen);

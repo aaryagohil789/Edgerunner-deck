@@ -1221,8 +1221,20 @@ static void rebuild_rows(void) {
 	lv_obj_set_size(new_row, lv_pct(100), ROW_HEIGHT);
 	lv_obj_add_style(new_row, &theme_style_card, 0);
 	lv_obj_add_style(new_row, &theme_style_card_pressed, LV_STATE_PRESSED);
-	lv_obj_set_style_radius(new_row, ROW_RADIUS, 0);
-	lv_obj_set_style_border_width(new_row, 0, 0);
+	lv_obj_set_style_radius(new_row, 2, 0);
+	lv_obj_set_style_bg_color(new_row, lv_color_hex(0x00F0FF), 0);
+	lv_obj_set_style_bg_opa(new_row, LV_OPA_10, 0);
+	lv_obj_set_style_border_color(new_row, lv_color_hex(0x00F0FF), 0);
+	lv_obj_set_style_border_opa(new_row, LV_OPA_80, 0);
+	lv_obj_set_style_border_width(new_row, 1, 0);
+	lv_obj_set_style_bg_color(new_row, lv_color_hex(0xFCEE0A), LV_STATE_PRESSED);
+	lv_obj_set_style_bg_opa(new_row, LV_OPA_20, LV_STATE_PRESSED);
+	lv_obj_set_style_border_color(new_row, lv_color_hex(0xFCEE0A), LV_STATE_PRESSED);
+	lv_obj_set_style_border_opa(new_row, LV_OPA_COVER, LV_STATE_PRESSED);
+	lv_obj_set_style_bg_color(new_row, lv_color_hex(0xFCEE0A), LV_STATE_FOCUSED);
+	lv_obj_set_style_bg_opa(new_row, LV_OPA_20, LV_STATE_FOCUSED);
+	lv_obj_set_style_border_color(new_row, lv_color_hex(0xFCEE0A), LV_STATE_FOCUSED);
+	lv_obj_set_style_border_opa(new_row, LV_OPA_COVER, LV_STATE_FOCUSED);
 	lv_obj_set_style_shadow_width(new_row, 0, 0);
 	lv_obj_set_style_pad_hor(new_row, 16, 0);
 	lv_obj_set_style_pad_column(new_row, 14, 0);
@@ -1234,14 +1246,14 @@ static void rebuild_rows(void) {
 	lv_obj_t *new_icon = lv_image_create(new_row);
 	lv_image_set_src(new_icon, &icon_plus);
 	lv_obj_add_style(new_icon, &theme_style_icon, 0);
-	lv_obj_set_style_image_recolor(new_icon, theme()->accent, 0);
+	lv_obj_set_style_image_recolor(new_icon, lv_color_hex(0xFCEE0A), 0);
 	lv_obj_set_style_image_recolor_opa(new_icon, LV_OPA_COVER, 0);
 
 	lv_obj_t *new_label = lv_label_create(new_row);
 	lv_label_set_text(new_label, tr("playlist_new_playlist"));
 	lv_obj_add_style(new_label, &theme_style_text, 0);
 	lv_obj_set_style_text_font(new_label, &font_ui_24, 0);
-	lv_obj_set_style_text_color(new_label, theme()->accent, 0);
+	lv_obj_set_style_text_color(new_label, lv_color_hex(0x00F0FF), 0);
 
 	int count = 0;
 	if (picking && pending_qobuz_id > 0) {
@@ -1387,6 +1399,9 @@ void playlistpage_init(gui_config_t *cfg) {
 	lv_obj_set_style_text_align(empty_label, LV_TEXT_ALIGN_CENTER, 0);
 	lv_obj_add_style(empty_label, &theme_style_text_dim, 0);
 	lv_obj_set_style_text_font(empty_label, &font_ui_24, 0);
+	lv_label_set_long_mode(empty_label, LV_LABEL_LONG_WRAP);
+	lv_obj_set_width(empty_label, lv_pct(84));
+	lv_obj_set_style_text_color(empty_label, lv_color_hex(0xFF003C), 0);
 	lv_obj_align(empty_label, LV_ALIGN_TOP_MID, 0, content_top + 140);
 	lv_obj_set_hidden(empty_label, true);
 
@@ -1455,6 +1470,7 @@ void playlistpage_init(gui_config_t *cfg) {
 	lv_obj_t *import_glyph = lv_image_create(import_btn);
 	lv_image_set_src(import_glyph, &icon_import);
 	lv_obj_add_style(import_glyph, &theme_style_icon, 0);
+	lv_obj_set_style_image_recolor(import_glyph, lv_color_hex(0xFF003C), 0);
 	lv_obj_set_style_image_recolor_opa(import_glyph, LV_OPA_COVER, 0);
 	lv_obj_center(import_glyph);
 

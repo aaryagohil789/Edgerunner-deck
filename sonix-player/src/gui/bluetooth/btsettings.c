@@ -440,8 +440,12 @@ static void add_row(lv_obj_t *parent, const bt_device_t *device, bool paired_sec
 	lv_obj_set_height(row, BT_ROW_H);
 	lv_obj_add_style(row, &theme_style_card, 0);
 	lv_obj_add_style(row, &theme_style_card_pressed, LV_STATE_PRESSED);
-	lv_obj_set_style_radius(row, 12, 0);
-	lv_obj_set_style_border_width(row, 0, 0);
+	lv_obj_set_style_radius(row, 2, 0);
+	lv_obj_set_style_bg_color(row, lv_color_hex(0x00F0FF), 0);
+	lv_obj_set_style_bg_opa(row, LV_OPA_10, 0);
+	lv_obj_set_style_border_color(row, lv_color_hex(0x00F0FF), 0);
+	lv_obj_set_style_border_opa(row, LV_OPA_50, 0);
+	lv_obj_set_style_border_width(row, 1, 0);
 	lv_obj_set_style_shadow_width(row, 0, 0);
 	lv_obj_set_style_pad_hor(row, 18, 0);
 	lv_obj_set_style_pad_ver(row, 0, 0);
@@ -464,9 +468,8 @@ static void add_row(lv_obj_t *parent, const bt_device_t *device, bool paired_sec
 	lv_image_set_src(icon, &icon_bluetooth_status);
 	lv_obj_add_style(icon, &theme_style_icon, 0);
 	lv_obj_set_style_image_recolor_opa(icon, LV_OPA_COVER, 0);
-	if (device->connected) {
-		lv_obj_set_style_image_recolor(icon, theme()->accent, 0);
-	} else if (!paired_section) {
+	lv_obj_set_style_image_recolor(icon, paired_section ? lv_color_hex(0x00F0FF) : lv_color_hex(0xFCEE0A), 0);
+    if (!paired_section) {
 		lv_obj_set_style_image_opa(icon, LV_OPA_60, 0);
 	}
 
@@ -479,13 +482,16 @@ static void add_row(lv_obj_t *parent, const bt_device_t *device, bool paired_sec
 	lv_obj_set_height(name, lv_font_get_line_height(&font_ui_24));
 	lv_obj_add_style(name, &theme_style_text, 0);
 	lv_obj_set_style_text_font(name, &font_ui_24, 0);
+	if (paired_section) {
+		lv_obj_set_style_text_color(name, lv_color_hex(0x00F0FF), 0);
+	}
 
 	if (device->connected) {
 		lv_obj_t *state = lv_label_create(row);
 		lv_label_set_text(state, tr("connected"));
 		lv_obj_add_style(state, &theme_style_text_dim, 0);
 		lv_obj_set_style_text_font(state, &font_ui_20, 0);
-		lv_obj_set_style_text_color(state, theme()->accent, 0);
+		lv_obj_set_style_text_color(state, lv_color_hex(0xFCEE0A), 0);
 	}
 
 	// Three dots on every known device, connected or merely paired: a tap on
@@ -527,6 +533,7 @@ static void add_placeholder(lv_obj_t *parent, const char *text, bool spin) {
 	lv_obj_t *label = lv_label_create(row);
 	lv_label_set_text(label, tr(text));
 	lv_obj_add_style(label, &theme_style_text_dim, 0);
+    lv_obj_set_style_text_color(label, lv_color_hex(0xFF003C), 0);
 	lv_obj_set_style_text_font(label, &font_ui_22, 0);
 }
 
@@ -750,8 +757,7 @@ static lv_obj_t *corner_button(lv_obj_t *screen, gui_config_t *cfg, int slot, co
 	lv_obj_set_style_border_width(button, 0, 0);
 	lv_obj_set_style_shadow_width(button, 0, 0);
 	lv_obj_set_style_pad_all(button, 0, 0);
-	lv_obj_align(button, LV_ALIGN_TOP_RIGHT, -cfg->padding - slot * (CORNER_BTN_SIZE + 6),
-				 cfg->padding + cfg->top_bar_height);
+	lv_obj_align(button, LV_ALIGN_TOP_RIGHT, -38 - slot * (CORNER_BTN_SIZE + 6), 60);
 
 	lv_obj_t *icon = lv_image_create(button);
 	lv_image_set_src(icon, glyph);
@@ -802,6 +808,7 @@ void btsettings_init(gui_config_t *cfg) {
 	status_label = lv_label_create(container);
 	lv_obj_set_width(status_label, lv_pct(100));
 	lv_obj_add_style(status_label, &theme_style_text_dim, 0);
+	lv_obj_set_style_text_color(status_label, lv_color_hex(0xFF003C), 0);
 	lv_obj_set_style_text_font(status_label, &font_ui_20, 0);
 	lv_obj_set_style_pad_hor(status_label, 4, 0);
 	lv_label_set_long_mode(status_label, LV_LABEL_LONG_WRAP);
@@ -816,16 +823,25 @@ void btsettings_init(gui_config_t *cfg) {
 	// wanted.
 	lv_obj_t *settings_btn = corner_button(btsettings_screen, cfg, 0, &icon_music_settings, NULL);
 	lv_obj_add_event_cb(settings_btn, switch_screen_cb, LV_EVENT_CLICKED, btaudio_screen);
+	lv_obj_t *settings_icon = lv_obj_get_child(settings_btn, 0);
+	if (settings_icon) {
+		lv_obj_set_style_image_recolor(settings_icon, lv_color_hex(0xFF003C), 0);
+		lv_obj_set_style_image_recolor_opa(settings_icon, LV_OPA_COVER, 0);
+	}
 
 	receiver_btn = corner_button(btsettings_screen, cfg, 1, &icon_bluetooth_receiver, &receiver_icon);
 	lv_obj_add_event_cb(receiver_btn, receiver_clicked_cb, LV_EVENT_CLICKED, NULL);
 	lv_obj_add_state(receiver_btn, LV_STATE_DISABLED); // enabled by the poll once the radio answers
-	lv_obj_set_style_image_opa(receiver_icon, LV_OPA_20, 0);
+	lv_obj_set_style_image_recolor(receiver_icon, lv_color_hex(0xFF003C), 0);
+	lv_obj_set_style_image_recolor_opa(receiver_icon, LV_OPA_COVER, 0);
+	lv_obj_set_style_image_opa(receiver_icon, LV_OPA_50, 0);
 
 	scan_btn = corner_button(btsettings_screen, cfg, 2, &icon_bluetooth_search, &scan_icon);
 	lv_obj_add_event_cb(scan_btn, scan_clicked_cb, LV_EVENT_CLICKED, NULL);
 	lv_obj_add_state(scan_btn, LV_STATE_DISABLED); // enabled by the poll once the radio answers
-	lv_obj_set_style_image_opa(scan_icon, LV_OPA_20, 0);
+	lv_obj_set_style_image_recolor(scan_icon, lv_color_hex(0xFF003C), 0);
+	lv_obj_set_style_image_recolor_opa(scan_icon, LV_OPA_COVER, 0);
+	lv_obj_set_style_image_opa(scan_icon, LV_OPA_50, 0);
 
 	poll_timer = lv_timer_create(poll_cb, BT_PAGE_POLL_MS, NULL);
 	lv_timer_pause(poll_timer);

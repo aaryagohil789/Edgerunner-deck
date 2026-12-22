@@ -85,8 +85,10 @@ static void build(void) {
 	lv_obj_set_height(card, LV_SIZE_CONTENT);
 	lv_obj_center(card);
 	lv_obj_add_style(card, &theme_style_card, 0);
-	lv_obj_set_style_radius(card, 18, 0);
-	lv_obj_set_style_border_width(card, 0, 0);
+	lv_obj_set_style_radius(card, 0, 0);
+	lv_obj_set_style_border_width(card, 1, 0);
+	lv_obj_set_style_border_color(card, lv_color_hex(0x00F0FF), 0);
+	lv_obj_set_style_border_opa(card, LV_OPA_60, 0);
 	lv_obj_set_style_shadow_width(card, 0, 0);
 	lv_obj_set_style_pad_all(card, 22, 0);
 	lv_obj_set_style_pad_gap(card, 14, 0);
@@ -154,9 +156,21 @@ static void build(void) {
 		lv_obj_t *btn = lv_btn_create(column);
 		lv_obj_set_width(btn, lv_pct(100));
 		lv_obj_set_height(btn, BUTTON_H);
-		lv_obj_set_style_radius(btn, 12, 0);
-		lv_obj_set_style_border_width(btn, 0, 0);
+		lv_obj_set_style_radius(btn, 0, 0);
 		lv_obj_set_style_shadow_width(btn, 0, 0);
+		lv_obj_set_style_outline_width(btn, 0, LV_STATE_FOCUSED);
+		lv_obj_set_style_bg_color(btn, lv_color_hex(0xFCEE0A), LV_STATE_FOCUSED);
+		lv_obj_set_style_bg_opa(btn, LV_OPA_20, LV_STATE_FOCUSED);
+		lv_obj_set_style_border_color(btn, lv_color_hex(0xFCEE0A), LV_STATE_FOCUSED);
+		lv_obj_set_style_border_opa(btn, LV_OPA_COVER, LV_STATE_FOCUSED);
+		lv_obj_set_style_border_width(btn, 2, LV_STATE_FOCUSED);
+		lv_obj_set_style_text_color(btn, lv_color_hex(0xFCEE0A), LV_STATE_FOCUSED);
+		lv_obj_set_style_bg_color(btn, lv_color_hex(0xFCEE0A), LV_STATE_PRESSED);
+		lv_obj_set_style_bg_opa(btn, LV_OPA_30, LV_STATE_PRESSED);
+		lv_obj_set_style_border_color(btn, lv_color_hex(0xFCEE0A), LV_STATE_PRESSED);
+		lv_obj_set_style_border_opa(btn, LV_OPA_COVER, LV_STATE_PRESSED);
+		lv_obj_set_style_border_width(btn, 2, LV_STATE_PRESSED);
+		lv_obj_set_style_text_color(btn, lv_color_hex(0xFCEE0A), LV_STATE_PRESSED);
 		lv_obj_add_event_cb(btn, button_cb, LV_EVENT_CLICKED, (void *)(intptr_t)i);
 
 		lv_obj_t *label = lv_label_create(btn);
@@ -172,17 +186,16 @@ static void build(void) {
 static void set_button(int i, const char *key, bool accent, action_fn action) {
 	lv_obj_t *btn = buttons[i];
 	lv_obj_remove_style(btn, &theme_style_switch, 0);
-	lv_obj_remove_local_style_prop(btn, LV_STYLE_BG_COLOR, 0);
-	lv_obj_remove_local_style_prop(btn, LV_STYLE_BG_OPA, 0);
-	if (accent) {
-		lv_obj_set_style_bg_color(btn, theme()->accent, 0);
-		lv_obj_set_style_bg_opa(btn, LV_OPA_COVER, 0);
-	} else {
-		lv_obj_add_style(btn, &theme_style_switch, 0);
-	}
+	bool is_cancel = (key && strcmp(key, "cancel") == 0);
+	lv_color_t col = is_cancel ? lv_color_hex(0xFF003C) : lv_color_hex(0x00F0FF);
+	lv_obj_set_style_bg_color(btn, col, 0);
+	lv_obj_set_style_bg_opa(btn, accent ? LV_OPA_20 : LV_OPA_10, 0);
+	lv_obj_set_style_border_color(btn, col, 0);
+	lv_obj_set_style_border_opa(btn, accent ? LV_OPA_80 : (is_cancel ? LV_OPA_80 : LV_OPA_40), 0);
+	lv_obj_set_style_border_width(btn, accent ? 2 : 1, 0);
+	lv_obj_set_style_text_color(btn, col, 0);
 
 	lv_label_set_text(button_labels[i], tr(key));
-	lv_obj_set_style_text_color(button_labels[i], accent ? lv_color_white() : theme()->text_primary, 0);
 	button_actions[i] = action;
 	lv_obj_set_hidden(btn, false);
 }
@@ -207,7 +220,9 @@ static void set_visible(lv_obj_t *obj, bool visible) {
 // the line.
 static void layout(const char *title, const char *message, bool notes, bool progress) {
 	lv_label_set_text(title_label, title ? title : "");
+	lv_obj_set_style_text_color(title_label, lv_color_hex(0xFCEE0A), 0);
 	lv_label_set_text(message_label, message ? message : "");
+	lv_obj_set_style_text_color(message_label, lv_color_hex(0xFF003C), 0);
 	set_visible(message_label, message && message[0]);
 	set_visible(notes_box, notes);
 	set_visible(bar, progress);
@@ -656,7 +671,7 @@ static void sd_clicked(void) {
 static void show_choice(void) {
 	layout(tr("system_update_firmware"), NULL, false, false);
 	set_button(0, "system_update_online", true, online_clicked);
-	set_button(1, "system_update_from_sd", false, sd_clicked);
+	set_button(1, "system_update_from_sd", true, sd_clicked);
 	set_button(2, "cancel", false, close_card);
 }
 

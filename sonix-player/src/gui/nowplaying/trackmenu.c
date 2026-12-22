@@ -1297,8 +1297,7 @@ static void build_queue_page(gui_config_t *cfg) {
 		lv_obj_set_x(row->button, 0);
 		lv_obj_add_style(row->button, &theme_style_card, 0);
 		lv_obj_add_style(row->button, &theme_style_card_pressed, LV_STATE_PRESSED);
-		lv_obj_set_style_radius(row->button, 12, 0);
-		lv_obj_set_style_border_width(row->button, 0, 0);
+		lv_obj_set_style_radius(row->button, 2, 0);
 		lv_obj_set_style_shadow_width(row->button, 0, 0);
 		lv_obj_set_style_pad_all(row->button, 8, 0);
 		lv_obj_set_style_pad_column(row->button, 14, 0);
@@ -1666,8 +1665,7 @@ static void build_details_page(gui_config_t *cfg) {
 	lv_obj_set_width(details_card, lv_pct(100));
 	lv_obj_set_height(details_card, LV_SIZE_CONTENT);
 	lv_obj_add_style(details_card, &theme_style_card, 0);
-	lv_obj_set_style_radius(details_card, 12, 0);
-	lv_obj_set_style_border_width(details_card, 0, 0);
+	lv_obj_set_style_radius(details_card, 2, 0);
 	lv_obj_set_style_shadow_width(details_card, 0, 0);
 	lv_obj_set_style_pad_all(details_card, 18, 0);
 	lv_obj_set_style_pad_gap(details_card, 14, 0);

@@ -225,11 +225,21 @@ static void screensettings_loaded_cb(lv_event_t *e) {
 
 // The slider's fill re-reads the palette after a theme/accent change.
 static void refresh_brightness_slider(void) {
-	theme_apply_slider_knob(brightness_slider);
-	if (brightness_slider) {
-		lv_obj_set_style_bg_color(brightness_slider, theme()->accent, LV_PART_INDICATOR);
-		lv_obj_set_style_bg_color(brightness_slider, theme()->text_secondary, LV_PART_MAIN);
+	if (!brightness_slider) {
+		return;
 	}
+	lv_obj_set_style_radius(brightness_slider, 1, LV_PART_MAIN);
+	lv_obj_set_style_bg_color(brightness_slider, lv_color_hex(0x00F0FF), LV_PART_MAIN);
+	lv_obj_set_style_bg_opa(brightness_slider, LV_OPA_20, LV_PART_MAIN);
+	lv_obj_set_style_radius(brightness_slider, 1, LV_PART_INDICATOR);
+	lv_obj_set_style_bg_color(brightness_slider, lv_color_hex(0x00F0FF), LV_PART_INDICATOR);
+	lv_obj_set_style_bg_opa(brightness_slider, LV_OPA_COVER, LV_PART_INDICATOR);
+	lv_obj_set_style_radius(brightness_slider, 2, LV_PART_KNOB);
+	lv_obj_set_style_bg_color(brightness_slider, lv_color_hex(0x00F0FF), LV_PART_KNOB);
+	lv_obj_set_style_bg_opa(brightness_slider, LV_OPA_COVER, LV_PART_KNOB);
+	lv_obj_set_style_border_color(brightness_slider, lv_color_hex(0xFCEE0A), LV_PART_KNOB);
+	lv_obj_set_style_border_width(brightness_slider, 2, LV_PART_KNOB);
+	lv_obj_set_style_pad_all(brightness_slider, 4, LV_PART_KNOB);
 }
 
 static void build_screen_page(gui_config_t *cfg) {
@@ -257,6 +267,7 @@ static void build_screen_page(gui_config_t *cfg) {
 
 	brightness_value = lv_label_create(card);
 	lv_obj_add_style(brightness_value, &theme_style_text_dim, 0);
+	lv_obj_set_style_text_color(brightness_value, lv_color_hex(0xFF003C), 0);
 	lv_obj_set_style_text_font(brightness_value, &font_ui_24, 0);
 	lv_obj_align(brightness_value, LV_ALIGN_TOP_RIGHT, 0, 0);
 	lv_label_set_text(brightness_value, "");
@@ -268,21 +279,21 @@ static void build_screen_page(gui_config_t *cfg) {
 	lv_obj_align(brightness_slider, LV_ALIGN_BOTTOM_MID, 0, -14);
 	lv_slider_set_range(brightness_slider, BRIGHTNESS_FLOOR, 100);
 
-	lv_obj_set_style_radius(brightness_slider, LV_RADIUS_CIRCLE, LV_PART_MAIN);
-	lv_obj_set_style_bg_color(brightness_slider, theme()->text_secondary, LV_PART_MAIN);
-	lv_obj_set_style_bg_opa(brightness_slider, LV_OPA_40, LV_PART_MAIN);
+	lv_obj_set_style_radius(brightness_slider, 1, LV_PART_MAIN);
+	lv_obj_set_style_bg_color(brightness_slider, lv_color_hex(0x00F0FF), LV_PART_MAIN);
+	lv_obj_set_style_bg_opa(brightness_slider, LV_OPA_20, LV_PART_MAIN);
 
-	lv_obj_set_style_radius(brightness_slider, LV_RADIUS_CIRCLE, LV_PART_INDICATOR);
-	lv_obj_set_style_bg_color(brightness_slider, theme()->accent, LV_PART_INDICATOR);
+	lv_obj_set_style_radius(brightness_slider, 1, LV_PART_INDICATOR);
+	lv_obj_set_style_bg_color(brightness_slider, lv_color_hex(0x00F0FF), LV_PART_INDICATOR);
+	lv_obj_set_style_bg_opa(brightness_slider, LV_OPA_COVER, LV_PART_INDICATOR);
 
-	lv_obj_set_style_radius(brightness_slider, LV_RADIUS_CIRCLE, LV_PART_KNOB);
-	lv_obj_set_style_bg_color(brightness_slider, lv_color_white(), LV_PART_KNOB);
-	theme_apply_slider_knob(brightness_slider);
-	lv_obj_set_style_pad_all(brightness_slider, 8, LV_PART_KNOB);
-	lv_obj_set_style_shadow_width(brightness_slider, 8, LV_PART_KNOB);
-	lv_obj_set_style_shadow_opa(brightness_slider, LV_OPA_30, LV_PART_KNOB);
-	lv_obj_set_style_shadow_color(brightness_slider, lv_color_black(), LV_PART_KNOB);
-	lv_obj_set_style_shadow_offset_y(brightness_slider, 1, LV_PART_KNOB);
+	lv_obj_set_style_radius(brightness_slider, 2, LV_PART_KNOB);
+	lv_obj_set_style_bg_color(brightness_slider, lv_color_hex(0x00F0FF), LV_PART_KNOB);
+	lv_obj_set_style_bg_opa(brightness_slider, LV_OPA_COVER, LV_PART_KNOB);
+	lv_obj_set_style_border_color(brightness_slider, lv_color_hex(0xFCEE0A), LV_PART_KNOB);
+	lv_obj_set_style_border_width(brightness_slider, 2, LV_PART_KNOB);
+	lv_obj_set_style_pad_all(brightness_slider, 4, LV_PART_KNOB);
+
 
 	// A slim trough is a hard touch target; let the finger land anywhere in
 	// the card's lower half.
@@ -369,9 +380,12 @@ static void refresh_kbtype_buttons(void) {
 			continue;
 		}
 		bool on = i == active;
-		lv_obj_set_style_bg_color(kbtype_buttons[i], on ? theme()->accent : theme()->surface_pressed, 0);
+		lv_obj_set_style_bg_color(kbtype_buttons[i], on ? lv_color_hex(0xFCEE0A) : lv_color_hex(0x0A0E14), 0);
+		lv_obj_set_style_border_width(kbtype_buttons[i], 1, 0);
+		lv_obj_set_style_border_color(kbtype_buttons[i], on ? lv_color_hex(0xFCEE0A) : lv_color_hex(0x00F0FF), 0);
+		lv_obj_set_style_border_opa(kbtype_buttons[i], on ? LV_OPA_COVER : LV_OPA_60, 0);
 		lv_obj_set_style_text_color(lv_obj_get_child(kbtype_buttons[i], 0),
-									on ? lv_color_black() : theme()->text_primary, 0);
+									on ? lv_color_hex(0x000000) : lv_color_hex(0x00F0FF), 0);
 	}
 }
 
@@ -512,11 +526,11 @@ static void build_screenshot_card(lv_obj_t *container) {
 	lv_obj_t *shot_name = lv_obj_get_child(shot_card, 0);
 	lv_obj_t *shot_toggle = lv_obj_get_child(shot_card, 1);
 
-	lv_obj_t *shot_hint = lv_label_create(shot_card);
+	lv_obj_t *shot_hint = lv_label_create(container);
 	lv_label_set_text(shot_hint, tr("devoptions_screenshot_keys"));
 	lv_obj_set_width(shot_hint, lv_pct(100));
-	lv_obj_set_style_pad_right(shot_hint, lv_obj_get_style_pad_right(shot_name, LV_PART_MAIN), 0);
-	lv_obj_add_style(shot_hint, &theme_style_text_dim, 0);
+	lv_obj_set_style_pad_left(shot_hint, 16, 0);
+	lv_obj_set_style_text_color(shot_hint, lv_color_hex(0xFF003C), 0);
 	lv_obj_set_style_text_font(shot_hint, &font_ui_18, 0);
 
 	// Name on top, keys at the bottom, in a column the card grows around: the
@@ -527,7 +541,7 @@ static void build_screenshot_card(lv_obj_t *container) {
 	lv_obj_set_height(shot_card, LV_SIZE_CONTENT);
 	lv_obj_set_style_min_height(shot_card, row_height, 0);
 	lv_obj_set_flex_flow(shot_card, LV_FLEX_FLOW_COLUMN);
-	lv_obj_set_flex_align(shot_card, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+	lv_obj_set_flex_align(shot_card, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
 	lv_obj_set_style_pad_row(shot_card, 2, 0);
 	lv_obj_set_ignore_layout(shot_toggle, true);
 

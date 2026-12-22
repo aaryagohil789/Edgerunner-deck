@@ -748,8 +748,7 @@ static void pick_rebuild(void) {
 		lv_obj_set_size(row, lv_pct(100), ROW_HEIGHT);
 		lv_obj_add_style(row, &theme_style_card, 0);
 		lv_obj_add_style(row, &theme_style_card_pressed, LV_STATE_PRESSED);
-		lv_obj_set_style_radius(row, 12, 0);
-		lv_obj_set_style_border_width(row, 0, 0);
+		lv_obj_set_style_radius(row, 2, 0);
 		lv_obj_set_style_shadow_width(row, 0, 0);
 		lv_obj_set_style_pad_hor(row, 16, 0);
 		lv_obj_set_style_pad_column(row, 14, 0);
@@ -766,7 +765,7 @@ static void pick_rebuild(void) {
 		lv_obj_t *glyph = lv_image_create(row);
 		lv_image_set_src(glyph, &icon_folder);
 		lv_obj_add_style(glyph, &theme_style_icon, 0);
-		lv_obj_set_style_image_recolor(glyph, theme()->accent, 0);
+		lv_obj_set_style_image_recolor(glyph, lv_color_hex(0xFCEE0A), 0);
 		lv_obj_set_style_image_recolor_opa(glyph, LV_OPA_COVER, 0);
 
 		lv_obj_t *label = lv_label_create(row);
@@ -998,8 +997,7 @@ static void build_row(int index) {
 	lv_obj_set_size(row, lv_pct(100), ROW_HEIGHT);
 	lv_obj_add_style(row, &theme_style_card, 0);
 	lv_obj_add_style(row, &theme_style_card_pressed, LV_STATE_PRESSED);
-	lv_obj_set_style_radius(row, 12, 0);
-	lv_obj_set_style_border_width(row, 0, 0);
+	lv_obj_set_style_radius(row, 2, 0);
 	lv_obj_set_style_shadow_width(row, 0, 0);
 	lv_obj_set_style_pad_hor(row, 16, 0);
 	lv_obj_set_style_pad_column(row, 14, 0);
@@ -1013,7 +1011,7 @@ static void build_row(int index) {
 	lv_obj_add_style(glyph, &theme_style_icon, 0);
 	// A folder in the accent, everything else in the quiet text colour: the one
 	// thing worth telling apart at a glance is what can be entered.
-	lv_obj_set_style_image_recolor(glyph, entry->dir ? theme()->accent : theme()->text_secondary, 0);
+	lv_obj_set_style_image_recolor(glyph, entry->dir ? lv_color_hex(0xFCEE0A) : theme()->text_secondary, 0);
 	lv_obj_set_style_image_recolor_opa(glyph, LV_OPA_COVER, 0);
 
 	lv_obj_t *label = lv_label_create(row);
@@ -1188,7 +1186,7 @@ void filespage_init(gui_config_t *cfg) {
 	// entry in it, so it is a corner button and not a row of the menu.
 	lv_obj_t *newdir_btn = lv_btn_create(filespage_screen);
 	lv_obj_set_size(newdir_btn, 56, 56);
-	lv_obj_align(newdir_btn, LV_ALIGN_TOP_RIGHT, -cfg->padding, cfg->padding + cfg->top_bar_height);
+	lv_obj_align(newdir_btn, LV_ALIGN_TOP_RIGHT, -38, 60);
 	lv_obj_set_style_bg_opa(newdir_btn, LV_OPA_TRANSP, 0);
 	lv_obj_set_style_border_width(newdir_btn, 0, 0);
 	lv_obj_set_style_shadow_width(newdir_btn, 0, 0);
@@ -1199,6 +1197,7 @@ void filespage_init(gui_config_t *cfg) {
 	lv_image_set_src(newdir_glyph, &icon_folder_new);
 	lv_obj_add_style(newdir_glyph, &theme_style_icon, 0);
 	lv_obj_set_style_image_recolor_opa(newdir_glyph, LV_OPA_COVER, 0);
+	lv_obj_set_style_image_recolor(newdir_glyph, lv_color_hex(0xFF003C), 0);
 	lv_obj_center(newdir_glyph);
 
 	int content_top = settingsrow_content_top(cfg);
@@ -1239,7 +1238,7 @@ void filespage_init(gui_config_t *cfg) {
 
 	lv_obj_t *cancel = lv_btn_create(name_layer);
 	lv_obj_set_size(cancel, 56, 56);
-	lv_obj_align(cancel, LV_ALIGN_TOP_RIGHT, -cfg->padding, cfg->padding + cfg->top_bar_height);
+	lv_obj_align(cancel, LV_ALIGN_TOP_RIGHT, -38, 60);
 	lv_obj_set_style_bg_opa(cancel, LV_OPA_TRANSP, 0);
 	lv_obj_set_style_border_width(cancel, 0, 0);
 	lv_obj_set_style_shadow_width(cancel, 0, 0);
@@ -1259,8 +1258,7 @@ void filespage_init(gui_config_t *cfg) {
 	lv_obj_set_scrollbar_mode(name_field, LV_SCROLLBAR_MODE_OFF);
 	lv_obj_align(name_field, LV_ALIGN_TOP_LEFT, cfg->padding, cfg->padding + cfg->top_bar_height + 60);
 	lv_obj_add_style(name_field, &theme_style_card, 0);
-	lv_obj_set_style_radius(name_field, 12, 0);
-	lv_obj_set_style_border_width(name_field, 0, 0);
+	lv_obj_set_style_radius(name_field, 2, 0);
 	lv_obj_set_style_shadow_width(name_field, 0, 0);
 	lv_obj_set_style_pad_all(name_field, 14, 0);
 	lv_obj_set_style_text_font(name_field, &font_ui_24, 0);
@@ -1289,7 +1287,7 @@ void filespage_init(gui_config_t *cfg) {
 
 	lv_obj_t *pick_cancel = lv_btn_create(pick_layer);
 	lv_obj_set_size(pick_cancel, 56, 56);
-	lv_obj_align(pick_cancel, LV_ALIGN_TOP_RIGHT, -cfg->padding, cfg->padding + cfg->top_bar_height);
+	lv_obj_align(pick_cancel, LV_ALIGN_TOP_RIGHT, -38, 60);
 	lv_obj_set_style_bg_opa(pick_cancel, LV_OPA_TRANSP, 0);
 	lv_obj_set_style_border_width(pick_cancel, 0, 0);
 	lv_obj_set_style_shadow_width(pick_cancel, 0, 0);

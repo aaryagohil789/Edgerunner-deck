@@ -144,6 +144,7 @@ static void build_page(gui_config_t *cfg) {
 	lv_label_set_long_mode(note_label, LV_LABEL_LONG_WRAP);
 	lv_obj_set_width(note_label, lv_pct(100));
 	lv_obj_add_style(note_label, &theme_style_text_dim, 0);
+	lv_obj_set_style_text_color(note_label, lv_color_hex(0xFF003C), 0);
 	lv_obj_set_style_text_font(note_label, &font_ui_22, 0);
 	lv_label_set_text(note_label, tr("listenbrainz_note"));
 
@@ -220,6 +221,7 @@ static void build_login(gui_config_t *cfg) {
 	lv_obj_set_width(note, cfg->screen_width - 2 * cfg->padding);
 	lv_obj_align(note, LV_ALIGN_TOP_LEFT, cfg->padding, top + 78);
 	lv_obj_add_style(note, &theme_style_text_dim, 0);
+	lv_obj_set_style_text_color(note, lv_color_hex(0xFF003C), 0);
 	lv_obj_set_style_text_font(note, &font_ui_18, 0);
 	lv_label_set_text(note, tr("listenbrainz_login_note"));
 

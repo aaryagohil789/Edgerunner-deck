@@ -703,11 +703,13 @@ static lv_obj_t *corner_button(lv_obj_t *screen, gui_config_t *cfg, int slot, co
 	lv_obj_set_style_border_width(button, 0, 0);
 	lv_obj_set_style_shadow_width(button, 0, 0);
 	lv_obj_set_style_pad_all(button, 0, 0);
-	lv_obj_align(button, LV_ALIGN_TOP_RIGHT, -cfg->padding - slot * (56 + 6), cfg->padding + cfg->top_bar_height);
+	lv_obj_align(button, LV_ALIGN_TOP_RIGHT, -38 - slot * (56 + 6), 60);
 	lv_obj_add_event_cb(button, cb, LV_EVENT_CLICKED, NULL);
 
 	lv_obj_t *icon = lv_image_create(button);
 	lv_image_set_src(icon, glyph);
+	lv_obj_set_style_image_recolor(icon, lv_color_hex(0xFF003C), 0);
+	lv_obj_set_style_image_recolor_opa(icon, LV_OPA_COVER, 0);
 	lv_obj_add_style(icon, &theme_style_icon, 0);
 	lv_obj_center(icon);
 
@@ -867,14 +869,10 @@ static void refresh_preamp(void) {
 	// is noise.
 	if (headroom_label) {
 		int headroom = eq_auto_headroom_tenths();
-		if (headroom == 0) {
-			lv_obj_set_hidden(headroom_label, true);
-		} else {
-			char cut[24];
-			gain_text(headroom, cut, sizeof(cut));
-			lv_label_set_text_fmt(headroom_label, tr("peq_headroom_auto"), cut);
-			lv_obj_set_hidden(headroom_label, false);
-		}
+		char cut[24];
+		gain_text(headroom, cut, sizeof(cut));
+		lv_label_set_text_fmt(headroom_label, tr("peq_headroom_auto"), cut);
+		lv_obj_set_hidden(headroom_label, false);
 	}
 }
 
@@ -1065,6 +1063,9 @@ void peqpage_init(gui_config_t *cfg) {
 	build_graph(container);
 
 	settingsrow_slider(container, "peq_preamp", PREAMP_STEPS, &preamp_value, &preamp_slider, preamp_cb);
+	if (preamp_value) {
+		lv_obj_set_style_text_color(preamp_value, lv_color_hex(0xFF003C), 0);
+	}
 
 	// A dead slider looks dead, the same half opacity the graphic equaliser and
 	// MSEB use for theirs.
@@ -1077,6 +1078,7 @@ void peqpage_init(gui_config_t *cfg) {
 	lv_label_set_long_mode(headroom_label, LV_LABEL_LONG_WRAP);
 	lv_obj_set_width(headroom_label, lv_pct(100));
 	lv_obj_add_style(headroom_label, &theme_style_text_dim, 0);
+	lv_obj_set_style_text_color(headroom_label, lv_color_hex(0xFF003C), 0);
 	lv_obj_set_style_text_font(headroom_label, &font_ui_18, 0);
 	lv_label_set_text(headroom_label, "");
 	lv_obj_set_hidden(headroom_label, true);

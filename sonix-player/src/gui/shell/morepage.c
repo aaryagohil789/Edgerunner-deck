@@ -1,4 +1,6 @@
 #include "morepage.h"
+#include "src/gui/shell/cyberpunk_icons.h"
+#include "src/gui/shell/cyberpunk_bgs.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -9,7 +11,7 @@
 #include "src/gui/audio/metronomepage.h"
 #include "src/gui/ebook/ebookpage.h"
 #include "src/gui/flappybird/flappybird.h"
-#include "src/gui/library/filespage.h"
+#include "src/gui/library/audiobooks.h"
 #include "src/gui/gearboy/gearboypage.h"
 #include "src/gui/shell/gridpage.h"
 #include "src/gui/shell/icons.h"
@@ -50,24 +52,24 @@ static int resolve_tiles(const grid_entry_t *registry, int reg_count, const char
 
 void morepage_init(gui_config_t *cfg) {
         const grid_entry_t registry[] = {
-                {"dac", &icon_menu_dac, &dacpage_screen, NULL},
+                {"dac", &cp_icon_dac, &dacpage_screen, NULL},
 #if GB_CORE
-                {"gearboy", &icon_menu_gearboy, &gearboypage_screen, NULL},
+                {"gearboy", &cp_icon_gearboy, &gearboypage_screen, NULL},
 #endif
-                {"books", &icon_menu_books, NULL, ebookpage_open},
-                {"file_explorer", &icon_menu_file_explorer, NULL, filespage_open},
-                {"flappy_bird", &icon_menu_flappy_bird, NULL, flappybird_open},
-                {"metronome", &icon_menu_metronome, &metronomepage_screen, NULL},
+                {"books", &cp_icon_books, NULL, ebookpage_open},
+                {"audiobooks", &cp_icon_audiobooks, &audiobooks_screen, NULL},
+                {"flappy_bird", &cp_icon_flappy_bird, NULL, flappybird_open},
+                {"metronome", &cp_icon_metronome, &metronomepage_screen, NULL},
         };
         const int reg_count = (int)(sizeof(registry) / sizeof(registry[0]));
         grid_entry_t active[6];
         int count = resolve_tiles(registry, reg_count, "more_order",
-                                  "dac,gearboy,books,file_explorer,flappy_bird,metronome", active, reg_count);
+                                  "dac,gearboy,books,audiobooks,flappy_bird,metronome", active, reg_count);
         if (count == 0) {
                 memcpy(active, registry, sizeof(registry));
                 count = reg_count;
         }
 
-        gridpage_build(morepage_screen, cfg, active, count, 2, 3, true);
+        gridpage_build_cyber(morepage_screen, cfg, active, count, 2, 3, true, &background_bg, false);
         settingsrow_title(morepage_screen, cfg, "more");
 }

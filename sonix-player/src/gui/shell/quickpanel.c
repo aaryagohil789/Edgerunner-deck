@@ -68,7 +68,7 @@
 // them, or on a 720 px panel everything sits high.
 #define CARD_PADDING 20
 #define HINT_STRIP_H 52 // room under the cards for the close line
-#define CARD_TOP_GAP 12 // between the status bar and the first card
+#define CARD_TOP_GAP 50 // between the status bar and the first card
 #define CARD_GAP 16	   // between the two cards
 #define CARD_ROW_GAP 12 // between the blocks inside the controls card
 #define HANDLE_ROOM 24	// added under the slider when the card has a handle
@@ -289,6 +289,7 @@ static void refresh_now_playing_card(void) {
 		// shows the no-track text while a station is playing.
 		scrolltext_set(np_title, state.metadata.title);
 		scrolltext_set(np_artist, state.metadata.artist);
+		lv_obj_remove_local_style_prop(np_title, LV_STYLE_TEXT_COLOR, 0);
 	} else if (state.current_file[0]) {
 		const char *slash = strrchr(state.current_file, '/');
 		scrolltext_set(np_title, state.metadata.title[0] ? state.metadata.title
@@ -296,9 +297,11 @@ static void refresh_now_playing_card(void) {
 		// The same name the player line and the screensaver show.
 		const char *artist = metadata_shown_artist(&state.metadata);
 		scrolltext_set(np_artist, artist);
+		lv_obj_remove_local_style_prop(np_title, LV_STYLE_TEXT_COLOR, 0);
 	} else {
 		scrolltext_set(np_title, tr("quickpanel_no_track"));
 		scrolltext_set(np_artist, "");
+		lv_obj_set_style_text_color(np_title, lv_color_hex(0xFF003C), 0);
 	}
 
 	// A live stream cannot be paused, so on a radio the button becomes the stop
@@ -612,7 +615,18 @@ static void panel_prepare(void) {
 		value = max;
 	}
 	lv_slider_set_value(brightness_slider, (int32_t)value, LV_ANIM_OFF);
-	lv_obj_set_style_bg_color(brightness_slider, theme()->accent, LV_PART_INDICATOR);
+	lv_obj_set_style_bg_color(brightness_slider, lv_color_hex(0x00F0FF), LV_PART_MAIN);
+	lv_obj_set_style_bg_opa(brightness_slider, LV_OPA_20, LV_PART_MAIN);
+	lv_obj_set_style_radius(brightness_slider, 1, LV_PART_MAIN);
+	lv_obj_set_style_bg_color(brightness_slider, lv_color_hex(0x00F0FF), LV_PART_INDICATOR);
+	lv_obj_set_style_bg_opa(brightness_slider, LV_OPA_COVER, LV_PART_INDICATOR);
+	lv_obj_set_style_radius(brightness_slider, 1, LV_PART_INDICATOR);
+	lv_obj_set_style_bg_color(brightness_slider, lv_color_hex(0x00F0FF), LV_PART_KNOB);
+	lv_obj_set_style_bg_opa(brightness_slider, LV_OPA_COVER, LV_PART_KNOB);
+	lv_obj_set_style_border_color(brightness_slider, lv_color_hex(0xFCEE0A), LV_PART_KNOB);
+	lv_obj_set_style_border_width(brightness_slider, 2, LV_PART_KNOB);
+	lv_obj_set_style_radius(brightness_slider, 2, LV_PART_KNOB);
+	lv_obj_set_style_pad_all(brightness_slider, 3, LV_PART_KNOB);
 	// The sheet is built once at startup, so the knob outline has to be reapplied
 	// for whichever theme is live now; otherwise it keeps the ring (or lack of
 	// one) it was created with.
@@ -1441,16 +1455,24 @@ static void circle_button_set_on(lv_obj_t *btn, bool on) {
 	lv_obj_t *icon = lv_obj_get_child(btn, 0);
 
 	if (on) {
-		lv_obj_set_style_bg_color(btn, theme()->accent, 0);
-		lv_obj_set_style_bg_opa(btn, LV_OPA_COVER, 0);
+		lv_obj_set_style_bg_color(btn, lv_color_hex(0xFCEE0A), 0);
+		lv_obj_set_style_bg_opa(btn, LV_OPA_20, 0);
+		lv_obj_set_style_border_color(btn, lv_color_hex(0xFCEE0A), 0);
+		lv_obj_set_style_border_opa(btn, LV_OPA_80, 0);
+		lv_obj_set_style_border_width(btn, 2, 0);
 		if (icon) {
-			lv_obj_set_style_image_recolor(icon, lv_color_white(), 0);
+			lv_obj_set_style_image_recolor(icon, lv_color_hex(0xFCEE0A), 0);
+			lv_obj_set_style_image_recolor_opa(icon, LV_OPA_COVER, 0);
 		}
 	} else {
-		lv_obj_remove_local_style_prop(btn, LV_STYLE_BG_COLOR, 0);
-		lv_obj_remove_local_style_prop(btn, LV_STYLE_BG_OPA, 0);
+		lv_obj_set_style_bg_color(btn, lv_color_hex(0x00F0FF), 0);
+		lv_obj_set_style_bg_opa(btn, LV_OPA_10, 0);
+		lv_obj_set_style_border_color(btn, lv_color_hex(0x00F0FF), 0);
+		lv_obj_set_style_border_opa(btn, LV_OPA_50, 0);
+		lv_obj_set_style_border_width(btn, 1, 0);
 		if (icon) {
-			lv_obj_remove_local_style_prop(icon, LV_STYLE_IMAGE_RECOLOR, 0);
+			lv_obj_set_style_image_recolor(icon, lv_color_hex(0x00F0FF), 0);
+			lv_obj_set_style_image_recolor_opa(icon, LV_OPA_COVER, 0);
 		}
 	}
 }
@@ -1964,8 +1986,12 @@ static lv_obj_t *make_card(lv_obj_t *parent, int width, int height, int top_y) {
 	lv_obj_set_size(card, width, height);
 	lv_obj_align(card, LV_ALIGN_TOP_MID, 0, top_y);
 	lv_obj_add_style(card, &theme_style_card, 0);
-	lv_obj_set_style_radius(card, 20, 0);
-	lv_obj_set_style_border_width(card, 0, 0);
+	lv_obj_set_style_bg_color(card, lv_color_hex(0x050C12), 0);
+	lv_obj_set_style_bg_opa(card, LV_OPA_40, 0);
+	lv_obj_set_style_radius(card, 4, 0);
+	lv_obj_set_style_border_color(card, lv_color_hex(0x00F0FF), 0);
+	lv_obj_set_style_border_opa(card, LV_OPA_40, 0);
+	lv_obj_set_style_border_width(card, 1, 0);
 	lv_obj_set_style_shadow_width(card, 0, 0);
 	lv_obj_set_style_pad_all(card, CARD_PADDING, 0);
 	lv_obj_set_scrollable(card, false);
@@ -1994,6 +2020,9 @@ void quickpanel_init(gui_config_t *cfg) {
 	lv_obj_set_size(panel, cfg->screen_width, panel_h);
 	lv_obj_set_pos(panel, 0, -panel_h);
 	lv_obj_add_style(panel, &theme_style_screen, 0);
+	lv_obj_set_style_bg_opa(panel, LV_OPA_40, 0);
+	lv_obj_set_style_blur_radius(panel, 10, 0);
+	lv_obj_set_style_blur_backdrop(panel, true, 0);
 	lv_obj_set_style_radius(panel, 0, 0);
 	lv_obj_set_style_border_width(panel, 0, 0);
 	lv_obj_set_style_pad_hor(panel, cfg->padding, 0);
@@ -2165,7 +2194,18 @@ void quickpanel_init(gui_config_t *cfg) {
 	lv_obj_set_style_bg_color(brightness_slider, theme()->text_secondary, LV_PART_MAIN);
 	lv_obj_set_style_bg_opa(brightness_slider, LV_OPA_40, LV_PART_MAIN);
 	lv_obj_set_style_radius(brightness_slider, LV_RADIUS_CIRCLE, LV_PART_INDICATOR);
-	lv_obj_set_style_bg_color(brightness_slider, theme()->accent, LV_PART_INDICATOR);
+	lv_obj_set_style_bg_color(brightness_slider, lv_color_hex(0x00F0FF), LV_PART_MAIN);
+	lv_obj_set_style_bg_opa(brightness_slider, LV_OPA_20, LV_PART_MAIN);
+	lv_obj_set_style_radius(brightness_slider, 1, LV_PART_MAIN);
+	lv_obj_set_style_bg_color(brightness_slider, lv_color_hex(0x00F0FF), LV_PART_INDICATOR);
+	lv_obj_set_style_bg_opa(brightness_slider, LV_OPA_COVER, LV_PART_INDICATOR);
+	lv_obj_set_style_radius(brightness_slider, 1, LV_PART_INDICATOR);
+	lv_obj_set_style_bg_color(brightness_slider, lv_color_hex(0x00F0FF), LV_PART_KNOB);
+	lv_obj_set_style_bg_opa(brightness_slider, LV_OPA_COVER, LV_PART_KNOB);
+	lv_obj_set_style_border_color(brightness_slider, lv_color_hex(0xFCEE0A), LV_PART_KNOB);
+	lv_obj_set_style_border_width(brightness_slider, 2, LV_PART_KNOB);
+	lv_obj_set_style_radius(brightness_slider, 2, LV_PART_KNOB);
+	lv_obj_set_style_pad_all(brightness_slider, 3, LV_PART_KNOB);
 	lv_obj_set_style_radius(brightness_slider, LV_RADIUS_CIRCLE, LV_PART_KNOB);
 	lv_obj_set_style_bg_color(brightness_slider, lv_color_white(), LV_PART_KNOB);
 	theme_apply_slider_knob(brightness_slider);

@@ -12,7 +12,7 @@
 #include <unistd.h>
 
 #include "src/gui/nowplaying/coverloader.h"
-#include "src/gui/shell/cyberpunk_bg.h"
+#include "src/gui/shell/cyberpunk_bgs.h"
 #include "src/gui/fonts/fonts.h"
 #include "src/gui/shell/gui.h"
 #include "src/gui/shell/icons.h"
@@ -1150,7 +1150,8 @@ static void row_update_detail(panel_t *p, row_t *row, int index, const char *pat
 	}
 
 	bool badge = row->quality && !lv_obj_is_hidden(row->quality);
-	if (badge || artist) {
+	bool dur = row->duration && !lv_obj_is_hidden(row->duration);
+	if (badge || dur || artist) {
 		lv_obj_set_hidden(row->detail, false);
 	} else {
 		lv_obj_set_hidden(row->detail, true);
@@ -2505,8 +2506,8 @@ static void index_build(panel_t *p, gui_config_t *cfg) {
 
 	p->index_bar = lv_obj_create(p->screen);
 	lv_obj_remove_style_all(p->index_bar);
-	lv_obj_set_size(p->index_bar, INDEX_BAR_WIDTH, cfg->screen_height - content_top - 8);
-	lv_obj_align(p->index_bar, LV_ALIGN_TOP_RIGHT, -2, content_top + 4);
+	lv_obj_set_size(p->index_bar, INDEX_BAR_WIDTH, 735 - (content_top > 130 ? content_top : 130) - 8);
+	lv_obj_align(p->index_bar, LV_ALIGN_TOP_RIGHT, -48, (content_top > 130 ? content_top : 130) + 4);
 	lv_obj_set_style_bg_color(p->index_bar, theme()->surface, 0);
 	lv_obj_set_style_bg_opa(p->index_bar, LV_OPA_60, 0);
 	lv_obj_set_style_radius(p->index_bar, INDEX_BAR_WIDTH / 2, 0);
@@ -3376,8 +3377,7 @@ static lv_obj_t *play_menu_row(lv_obj_t *parent, const char *text, lv_event_cb_t
 	lv_obj_set_size(row, lv_pct(100), 76);
 	lv_obj_add_style(row, &theme_style_card, 0);
 	lv_obj_add_style(row, &theme_style_card_pressed, LV_STATE_PRESSED);
-	lv_obj_set_style_radius(row, 12, 0);
-	lv_obj_set_style_border_width(row, 0, 0);
+	lv_obj_set_style_radius(row, 2, 0);
 	lv_obj_set_style_shadow_width(row, 0, 0);
 	lv_obj_set_style_pad_hor(row, 16, 0);
 	lv_obj_set_scrollable(row, false);
@@ -3680,7 +3680,7 @@ static void build_panel(panel_t *p, gui_config_t *cfg, bool is_tracks, int slot_
 	p->window_first = -1;
 
 	lv_obj_add_style(p->screen, &theme_style_screen, 0);
-    lv_obj_set_style_bg_image_src(p->screen, &cyberpunk_bg, 0);
+    lv_obj_set_style_bg_image_src(p->screen, &background_bg, 0);
     lv_obj_set_style_bg_image_opa(p->screen, LV_OPA_COVER, 0);
 	lv_obj_add_event_cb(p->screen, screen_loaded_cb, LV_EVENT_SCREEN_LOADED, p);
 	p->title_label = settingsrow_title(p->screen, cfg, "");
@@ -3692,12 +3692,13 @@ static void build_panel(panel_t *p, gui_config_t *cfg, bool is_tracks, int slot_
 	// the browser: that puts the scrollbar out in the margin, beside the
 	// rows, instead of drawing it on top of them.
 	p->list = lv_obj_create(p->screen);
-	lv_obj_set_size(p->list, cfg->screen_width, cfg->screen_height - content_top);
-	lv_obj_align(p->list, LV_ALIGN_TOP_LEFT, 0, content_top);
+	int safe_top = content_top > 130 ? content_top : 130;
+	lv_obj_set_size(p->list, 408, 735 - safe_top);
+	lv_obj_align(p->list, LV_ALIGN_TOP_LEFT, 36, safe_top);
 	lv_obj_set_style_bg_opa(p->list, 0, 0);
 	lv_obj_set_style_border_width(p->list, 0, 0);
 	lv_obj_set_style_radius(p->list, 0, 0);
-	lv_obj_set_style_pad_hor(p->list, cfg->padding, 0);
+	lv_obj_set_style_pad_hor(p->list, 0, 0);
 	lv_obj_set_style_pad_ver(p->list, 0, 0);
 	lv_obj_set_scroll_dir(p->list, LV_DIR_VER);
 	lv_obj_set_scrollbar_mode(p->list, LV_SCROLLBAR_MODE_AUTO);
@@ -3746,7 +3747,7 @@ static void build_panel(panel_t *p, gui_config_t *cfg, bool is_tracks, int slot_
 	}
 
 	p->body = lv_obj_create(p->list);
-	lv_obj_set_width(p->body, width);
+	lv_obj_set_width(p->body, 384 - 2 * cfg->padding);
 	lv_obj_set_height(p->body, ROW_PITCH);
 	lv_obj_set_pos(p->body, 0, 0);
 	lv_obj_set_style_bg_opa(p->body, 0, 0);
@@ -3771,7 +3772,7 @@ static void build_panel(panel_t *p, gui_config_t *cfg, bool is_tracks, int slot_
 	// can coexist costs a strip of empty space on the pages that show fewer.
 	lv_obj_set_size(p->corner, CORNER_MAX_BUTTONS * CORNER_BUTTON_SIZE + (CORNER_MAX_BUTTONS - 1) * CORNER_GAP, 56);
 	lv_obj_set_clickable(p->corner, false); // it is a shelf, not a control
-	lv_obj_align(p->corner, LV_ALIGN_TOP_RIGHT, -cfg->padding, cfg->padding + cfg->top_bar_height);
+	lv_obj_align(p->corner, LV_ALIGN_TOP_RIGHT, -38, cfg->padding + cfg->top_bar_height);
 	lv_obj_set_scrollable(p->corner, false);
 	lv_obj_set_flex_flow(p->corner, LV_FLEX_FLOW_ROW);
 	lv_obj_set_flex_align(p->corner, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
@@ -3795,17 +3796,20 @@ static void build_panel(panel_t *p, gui_config_t *cfg, bool is_tracks, int slot_
 	// Ways to start the whole of what the list is showing. Built on every
 	// panel: which lists actually wear it is medialist_open()'s to decide.
 	p->play_btn = corner_button(p->corner, &icon_circle_play, play_menu_clicked_cb, p);
+	lv_obj_set_style_image_recolor(lv_obj_get_child(p->play_btn, 0), lv_color_hex(0xFF003C), 0);
 
 	// The Favourites reverse button, to the left of shuffle: created before
 	// it, so the flex row lays the two out in that order.
 	p->reverse_btn = NULL;
 	if (is_tracks) {
 		p->reverse_btn = corner_button(p->corner, &icon_arrow_down_up, reverse_clicked_cb, p);
+		lv_obj_set_style_image_recolor(lv_obj_get_child(p->reverse_btn, 0), lv_color_hex(0xFF003C), 0);
 	}
 
 	// A-Z, and Z-A when it has been pressed.
 	p->sort_btn = corner_button(p->corner, &icon_sort_az, sort_clicked_cb, p);
 	p->sort_icon = lv_obj_get_child(p->sort_btn, 0);
+	lv_obj_set_style_image_recolor(p->sort_icon, lv_color_hex(0xFF003C), 0);
 
 	// Selection mode's buttons, last so that they sit at the right edge: add
 	// the chosen rows to the queue, to the favourites, to a playlist, take them
@@ -3850,6 +3854,9 @@ static void build_panel(panel_t *p, gui_config_t *cfg, bool is_tracks, int slot_
 	lv_obj_set_style_text_align(p->empty, LV_TEXT_ALIGN_CENTER, 0);
 	lv_obj_add_style(p->empty, &theme_style_text_dim, 0);
 	lv_obj_set_style_text_font(p->empty, &font_ui_24, 0);
+	lv_label_set_long_mode(p->empty, LV_LABEL_LONG_WRAP);
+	lv_obj_set_width(p->empty, lv_pct(82));
+	lv_obj_set_style_text_color(p->empty, lv_color_hex(0xFF003C), 0);
 	lv_obj_align(p->empty, LV_ALIGN_TOP_MID, 0, 120);
 	lv_obj_set_hidden(p->empty, true);
 
@@ -3857,7 +3864,7 @@ static void build_panel(panel_t *p, gui_config_t *cfg, bool is_tracks, int slot_
 		row_t *row = &p->rows[i];
 
 		row->button = lv_btn_create(p->body);
-		lv_obj_set_size(row->button, width, ROW_HEIGHT);
+		lv_obj_set_size(row->button, 384 - 2 * cfg->padding, ROW_HEIGHT);
 		lv_obj_set_x(row->button, 0);
 		lv_obj_add_style(row->button, &theme_style_card, 0);
 		lv_obj_add_style(row->button, &style_row, 0);
@@ -3931,7 +3938,7 @@ static void build_panel(panel_t *p, gui_config_t *cfg, bool is_tracks, int slot_
 		lv_obj_set_event_bubble(row->text, true);
 
 		row->label = lv_label_create(row->text);
-		lv_label_set_long_mode(row->label, LV_LABEL_LONG_DOT);
+		lv_label_set_long_mode(row->label, LV_LABEL_LONG_SCROLL_CIRCULAR);
 		lv_obj_set_width(row->label, LV_PCT(100));
 		// One line, always. LV_LABEL_LONG_DOT wraps before it truncates, and a
 		// title on two lines pushes the badge under it out of the row.
@@ -3954,10 +3961,18 @@ static void build_panel(panel_t *p, gui_config_t *cfg, bool is_tracks, int slot_
 		// Only track rows have a quality to show: an album or an artist is not
 		// one recording.
 		row->quality = NULL;
+		row->duration = NULL;
 		if (is_tracks) {
 			row->quality = lv_image_create(row->detail);
 			lv_obj_set_hidden(row->quality, true);
 			lv_obj_set_clickable(row->quality, false);
+
+			row->duration = lv_label_create(row->detail);
+			lv_label_set_text(row->duration, "");
+			lv_obj_add_style(row->duration, &theme_style_text_dim, 0);
+			lv_obj_set_style_text_font(row->duration, &font_ui_20, 0);
+			lv_obj_set_clickable(row->duration, false);
+			lv_obj_set_hidden(row->duration, true);
 		}
 
 		// One line like the title, cut with dots, in the quieter colour.
@@ -3989,15 +4004,6 @@ static void build_panel(panel_t *p, gui_config_t *cfg, bool is_tracks, int slot_
 		// Only a track has a length; an album row would need the sum, and that
 		// is a different question (#13). Created after the text, which grows,
 		// so it sits against the menu and the title is cut before it.
-		row->duration = NULL;
-		if (is_tracks) {
-			row->duration = lv_label_create(row->button);
-			lv_label_set_text(row->duration, "");
-			lv_obj_add_style(row->duration, &theme_style_text_dim, 0);
-			lv_obj_set_style_text_font(row->duration, &font_ui_20, 0);
-			lv_obj_set_clickable(row->duration, false);
-			lv_obj_set_hidden(row->duration, true);
-		}
 
 		row->menu_btn = NULL;
 		row->chevron = NULL;
@@ -4006,8 +4012,9 @@ static void build_panel(panel_t *p, gui_config_t *cfg, bool is_tracks, int slot_
 			// with the chevron, like every other page-opening row.
 			row->chevron = lv_image_create(row->button);
 			lv_image_set_src(row->chevron, &icon_chevron_right);
-			lv_obj_add_style(row->chevron, &theme_style_icon, 0);
-			lv_obj_set_style_image_opa(row->chevron, LV_OPA_60, 0);
+			lv_obj_set_style_image_recolor(row->chevron, lv_color_hex(0xFF003C), 0);
+			lv_obj_set_style_image_recolor_opa(row->chevron, LV_OPA_COVER, 0);
+			lv_obj_set_style_image_opa(row->chevron, LV_OPA_COVER, 0);
 		}
 		if (is_tracks) {
 			// The per-track menu, riding the right edge of the row.
@@ -4347,8 +4354,9 @@ static void page_paint(panel_t *p) {
 // stands level with the chevron.
 static void list_place(panel_t *p, bool under_status_bar_only) {
 	int top = under_status_bar_only ? (int)p->cfg->top_bar_height : settingsrow_content_top(p->cfg);
-	lv_obj_set_size(p->list, p->cfg->screen_width, p->cfg->screen_height - top);
-	lv_obj_align(p->list, LV_ALIGN_TOP_LEFT, 0, top);
+	int safe_top = top > 130 ? top : 130;
+	lv_obj_set_size(p->list, 408, 735 - safe_top);
+	lv_obj_align(p->list, LV_ALIGN_TOP_LEFT, 36, safe_top);
 }
 
 // Takes the head away, gives the page heading back the album's name it was
@@ -5071,7 +5079,7 @@ void medialist_open(const char *title, library_list_t kind, library_filter_t fil
 	if (p->reverse_btn) {
 		// Lit in the accent colour for as long as the list is reversed.
 		lv_obj_set_style_image_recolor(lv_obj_get_child(p->reverse_btn, 0),
-									   fav_reversed ? theme()->accent : theme()->text_primary, 0);
+									   fav_reversed ? lv_color_hex(0xFCEE0A) : lv_color_hex(0xFF003C), 0);
 	}
 	bool by_date = sort_by_date(p) || sort_by_year(p);
 	sort_icon_paint(p);
@@ -5104,7 +5112,7 @@ void medialist_open(const char *title, library_list_t kind, library_filter_t fil
 	// screen; the usual one keeps the width of its own lines.
 	bool most_played = kind == LIBRARY_LIST_MOST_PLAYED;
 	lv_label_set_text(p->empty, tr(most_played ? "medialist_most_played_empty" : "library_empty_note"));
-	lv_obj_set_width(p->empty, most_played ? lv_pct(90) : LV_SIZE_CONTENT);
+	lv_obj_set_width(p->empty, lv_pct(82));
 
 	p->from_paths = false;
 	p->list_order = order;
@@ -5227,7 +5235,7 @@ void medialist_open_paths(const char *title, const char *const *paths, const cha
 
 	lv_obj_set_height(p->body, body_height(p));
 	lv_label_set_text(p->empty, tr("library_empty_note"));
-	lv_obj_set_width(p->empty, LV_SIZE_CONTENT);
+	lv_obj_set_width(p->empty, lv_pct(82));
 	if (p->count == 0) {
 		lv_obj_set_hidden(p->empty, false);
 	} else {

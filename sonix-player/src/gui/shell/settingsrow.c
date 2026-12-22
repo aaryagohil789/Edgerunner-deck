@@ -1,4 +1,5 @@
 #include "settingsrow.h"
+#include "src/gui/shell/cyberpunk_toggles.h"
 
 // LVGL 9.2 made lv_event_t opaque and moved its fields here. This file swaps
 // e->user_data around a wrapped callback, which is a write, and there is no
@@ -16,6 +17,7 @@
 #include "src/gui/nowplaying/player.h"
 #include "src/gui/shell/switcher.h"
 #include "src/gui/shell/theme.h"
+#include "src/gui/shell/cyberpunk_bgs.h"
 #include "src/system/core/lang.h"
 
 // Matches the floating back button, which the heading sits beside.
@@ -77,18 +79,19 @@ lv_obj_t *settingsrow_title(lv_obj_t *screen, gui_config_t *cfg, const char *tex
 	lv_label_set_text(label, tr(text));
 	lv_obj_add_style(label, &theme_style_text, 0);
 	lv_obj_set_style_text_font(label, &font_ui_32, 0);
-	lv_label_set_long_mode(label, LV_LABEL_LONG_DOT);
+	lv_obj_set_style_text_color(label, lv_color_hex(0xFF003C), 0);
+	lv_label_set_long_mode(label, LV_LABEL_LONG_SCROLL_CIRCULAR);
 
 	// Beside the back button, not above it: the two read as one header row.
-	int left = cfg->padding + CORNER_BTN_SIZE + 14;
-	lv_obj_set_width(label, cfg->screen_width - left - cfg->padding - CORNER_BTN_SIZE - 14);
+	int left = 38 + CORNER_BTN_SIZE + 6;
+	lv_obj_set_width(label, cfg->screen_width - left - 38 - CORNER_BTN_SIZE - 6);
 	// Always one line. LV_LABEL_LONG_DOT wraps first and puts the ellipsis at
 	// the end of the last line that fits, so a long album name would grow the
 	// header to two lines; pinning the height to one line makes it truncate
 	// instead.
 	lv_obj_set_height(label, lv_font_get_line_height(&font_ui_32));
-	fit_title(label, cfg->screen_width - left - cfg->padding - CORNER_BTN_SIZE - 14);
-	lv_obj_align(label, LV_ALIGN_TOP_LEFT, left, cfg->top_bar_height + cfg->padding + 10);
+	fit_title(label, cfg->screen_width - left - 38 - CORNER_BTN_SIZE - 6);
+	lv_obj_align(label, LV_ALIGN_TOP_LEFT, left, 70);
 
 	if (title_count == 0) {
 		fonts_register_change(refit_titles);
@@ -125,14 +128,17 @@ static void page_scroll_top_cb(lv_event_t *e) {
 
 lv_obj_t *settingsrow_page(lv_obj_t *screen, gui_config_t *cfg, const char *title) {
 	lv_obj_add_style(screen, &theme_style_screen, 0);
+	lv_obj_set_style_bg_image_src(screen, &background_bg, 0);
+	lv_obj_set_style_bg_image_opa(screen, LV_OPA_COVER, 0);
 
 	settingsrow_title(screen, cfg, title);
 
 	int top = settingsrow_content_top(cfg);
 
 	lv_obj_t *container = lv_obj_create(screen);
-	lv_obj_set_size(container, lv_pct(100), cfg->screen_height - top);
-	lv_obj_align(container, LV_ALIGN_TOP_LEFT, 0, top);
+	int safe_top = top > 130 ? top : 130;
+	lv_obj_set_size(container, 384, 735 - safe_top);
+	lv_obj_align(container, LV_ALIGN_TOP_LEFT, 48, safe_top);
 	lv_obj_set_style_bg_opa(container, 0, 0);
 	lv_obj_set_style_border_width(container, 0, 0);
 	lv_obj_set_style_radius(container, 0, 0);
@@ -146,7 +152,9 @@ lv_obj_t *settingsrow_page(lv_obj_t *screen, gui_config_t *cfg, const char *titl
 	// still be able to start on the page body.
 	switcher_attach_back_gesture(container);
 
-	lv_obj_add_event_cb(screen, page_scroll_top_cb, LV_EVENT_SCREEN_UNLOADED, container);
+	// Disabled to preserve list scroll position on back navigation
+	// Stored as user_data so switcher can reset only the page being popped on back.
+	lv_obj_set_user_data(screen, container);
 
 	return container;
 }
@@ -264,12 +272,12 @@ void settingsrow_title_corner_slots(lv_obj_t *title, gui_config_t *cfg, int butt
 	if (!title || buttons < 0) {
 		return;
 	}
-	int left = cfg->padding + CORNER_BTN_SIZE + 14;
+	int left = 38 + CORNER_BTN_SIZE + 6;
 	// Zero is a real answer and not "leave it alone": a page with no corner
 	// buttons gets the whole width, which is the difference between a heading
 	// that reads and one that ends in an ellipsis.
 	int reserved = buttons > 0 ? buttons * CORNER_BTN_SIZE + (buttons - 1) * CORNER_SLOT_GAP : 0;
-	int width = cfg->screen_width - left - cfg->padding - reserved - 14;
+	int width = cfg->screen_width - left - 38 - reserved - 6;
 	lv_obj_set_width(title, width);
 	fit_title(title, width);
 }
@@ -290,13 +298,119 @@ lv_obj_t *settingsrow_page_title(lv_obj_t *screen) {
 
 // Shared shell for the richer rows: the same card, tall enough for a control
 // underneath the name.
+static void cyber_row_draw_cb(lv_event_t *e) {
+	lv_obj_t *row = lv_event_get_target(e);
+	lv_layer_t *layer = lv_event_get_layer(e);
+	lv_area_t coords;
+	lv_obj_get_coords(row, &coords);
+
+	bool active = lv_obj_has_state(row, LV_STATE_PRESSED) || lv_obj_has_state(row, LV_STATE_FOCUSED);
+	lv_color_t col = active ? lv_color_hex(0xFCEE0A) : lv_color_hex(0x00F0FF);
+
+	int32_t inset_x = 5;
+	int32_t inset_y = 5;
+	int32_t x1 = coords.x1 + inset_x;
+	int32_t x2 = coords.x2 - inset_x;
+	int32_t y1 = coords.y1 + inset_y;
+	int32_t y2 = coords.y2 - inset_y;
+	int32_t h = y2 - y1;
+	int32_t skew = (h * 32) / 100;
+	if (skew > 22) skew = 22;
+
+	lv_point_precise_t tl = { x1,        y1 };
+	lv_point_precise_t tr = { x2 - skew, y1 };
+	lv_point_precise_t br = { x2,        y2 };
+	lv_point_precise_t bl = { x1 + skew, y2 };
+
+	lv_draw_triangle_dsc_t tri;
+	lv_draw_triangle_dsc_init(&tri);
+	tri.color = col;
+	tri.opa = LV_OPA_30;
+
+	tri.p[0] = tl; tri.p[1] = tr; tri.p[2] = br;
+	lv_draw_triangle(layer, &tri);
+	tri.p[0] = tl; tri.p[1] = br; tri.p[2] = bl;
+	lv_draw_triangle(layer, &tri);
+
+	lv_draw_line_dsc_t line;
+	lv_draw_line_dsc_init(&line);
+	line.color = col;
+	line.opa = LV_OPA_80;
+	line.width = 2;
+
+	line.p1 = tl; line.p2 = tr; lv_draw_line(layer, &line);
+	line.p1 = tr; line.p2 = br; lv_draw_line(layer, &line);
+	line.p1 = br; line.p2 = bl; lv_draw_line(layer, &line);
+	line.p1 = bl; line.p2 = tl; lv_draw_line(layer, &line);
+}
+
+static void cyber_header_draw_cb(lv_event_t *e) {
+	lv_obj_t *row = lv_event_get_target(e);
+	lv_layer_t *layer = lv_event_get_layer(e);
+	lv_area_t coords;
+	lv_obj_get_coords(row, &coords);
+
+	bool active = lv_obj_has_state(row, LV_STATE_PRESSED) || lv_obj_has_state(row, LV_STATE_FOCUSED);
+	lv_color_t col = active ? lv_color_hex(0xFCEE0A) : lv_color_hex(0x00F0FF);
+
+	int32_t inset_x = 5;
+	int32_t inset_y = 5;
+	int32_t x1 = coords.x1 + inset_x;
+	int32_t x2 = coords.x2 - inset_x;
+	int32_t y1 = coords.y1 + inset_y;
+	int32_t y2 = y1 + (ROW_HEIGHT - (inset_y * 2));
+	int32_t max_y2 = coords.y2 - inset_y;
+	if (y2 > max_y2) y2 = max_y2;
+	int32_t h = y2 - y1;
+	int32_t skew = (h * 32) / 100;
+	if (skew > 22) skew = 22;
+
+	lv_point_precise_t tl = { x1,        y1 };
+	lv_point_precise_t tr = { x2 - skew, y1 };
+	lv_point_precise_t br = { x2,        y2 };
+	lv_point_precise_t bl = { x1 + skew, y2 };
+
+	lv_draw_triangle_dsc_t tri;
+	lv_draw_triangle_dsc_init(&tri);
+	tri.color = col;
+	tri.opa = LV_OPA_30;
+
+	tri.p[0] = tl; tri.p[1] = tr; tri.p[2] = br;
+	lv_draw_triangle(layer, &tri);
+	tri.p[0] = tl; tri.p[1] = br; tri.p[2] = bl;
+	lv_draw_triangle(layer, &tri);
+
+	lv_draw_line_dsc_t line;
+	lv_draw_line_dsc_init(&line);
+	line.color = col;
+	line.opa = LV_OPA_80;
+	line.width = 2;
+
+	line.p1 = tl; line.p2 = tr; lv_draw_line(layer, &line);
+	line.p1 = tr; line.p2 = br; lv_draw_line(layer, &line);
+	line.p1 = br; line.p2 = bl; lv_draw_line(layer, &line);
+	line.p1 = bl; line.p2 = tl; lv_draw_line(layer, &line);
+}
+
+static void cyber_row_style_cb(lv_event_t *e) {
+	lv_obj_t *row = lv_event_get_target(e);
+	bool active = lv_obj_has_state(row, LV_STATE_PRESSED) || lv_obj_has_state(row, LV_STATE_FOCUSED);
+	lv_color_t fg = active ? lv_color_hex(0x00F0FF) : lv_color_hex(0xFCEE0A);
+	for (uint32_t i = 0; i < lv_obj_get_child_count(row); i++) {
+		lv_obj_t *c = lv_obj_get_child(row, (int32_t)i);
+		if (lv_obj_check_type(c, &lv_label_class)) {
+			lv_obj_set_style_text_color(c, fg, 0);
+		}
+	}
+	lv_obj_invalidate(row);
+}
+
 static lv_obj_t *make_card(lv_obj_t *parent, const char *name, lv_obj_t **value_out, int height) {
 	lv_obj_t *card = lv_obj_create(parent);
 	lv_obj_set_width(card, lv_pct(100));
 	lv_obj_set_height(card, height);
 	lv_obj_add_style(card, &theme_style_card, 0);
-	lv_obj_set_style_radius(card, ROW_RADIUS, 0);
-	lv_obj_set_style_border_width(card, 0, 0);
+	lv_obj_set_style_radius(card, 2, 0);
 	lv_obj_set_style_shadow_width(card, 0, 0);
 	lv_obj_set_style_pad_hor(card, 20, 0);
 	lv_obj_set_style_pad_ver(card, 14, 0);
@@ -315,6 +429,7 @@ static lv_obj_t *make_card(lv_obj_t *parent, const char *name, lv_obj_t **value_
 	if (value_out) {
 		*value_out = lv_label_create(card);
 		lv_obj_add_style(*value_out, &theme_style_text_dim, 0);
+		lv_obj_set_style_text_color(*value_out, lv_color_hex(0xFF003C), 0);
 		lv_obj_set_style_text_font(*value_out, &font_ui_24, 0);
 		lv_obj_align(*value_out, LV_ALIGN_TOP_RIGHT, 0, 0);
 	}
@@ -354,14 +469,19 @@ static lv_obj_t *make_slider(lv_obj_t *card, int steps, lv_event_cb_t cb) {
 	// Shared styles rather than hand-set colours: a colour set here would freeze
 	// the accent that was live when the page was built, and these pages are
 	// built once at startup.
-	lv_obj_add_style(slider, &theme_style_slider_track, LV_PART_MAIN);
+	lv_obj_set_style_radius(slider, 1, LV_PART_MAIN);
+	lv_obj_set_style_bg_color(slider, lv_color_hex(0x00F0FF), LV_PART_MAIN);
+	lv_obj_set_style_bg_opa(slider, LV_OPA_20, LV_PART_MAIN);
 
-	lv_obj_set_style_radius(slider, LV_RADIUS_CIRCLE, LV_PART_INDICATOR);
-	lv_obj_add_style(slider, &theme_style_accent_bg, LV_PART_INDICATOR);
+	lv_obj_set_style_radius(slider, 1, LV_PART_INDICATOR);
+	lv_obj_set_style_bg_color(slider, lv_color_hex(0x00F0FF), LV_PART_INDICATOR);
+	lv_obj_set_style_bg_opa(slider, LV_OPA_COVER, LV_PART_INDICATOR);
 
-	lv_obj_set_style_radius(slider, LV_RADIUS_CIRCLE, LV_PART_KNOB);
-	lv_obj_set_style_bg_color(slider, lv_color_white(), LV_PART_KNOB);
-	theme_apply_slider_knob(slider);
+	lv_obj_set_style_radius(slider, 2, LV_PART_KNOB);
+	lv_obj_set_style_bg_color(slider, lv_color_hex(0x00F0FF), LV_PART_KNOB);
+	lv_obj_set_style_bg_opa(slider, LV_OPA_COVER, LV_PART_KNOB);
+	lv_obj_set_style_border_color(slider, lv_color_hex(0xFCEE0A), LV_PART_KNOB);
+	lv_obj_set_style_border_width(slider, 2, LV_PART_KNOB);
 	if (built_slider_count < SETTINGSROW_MAX_SLIDERS) {
 		if (built_slider_count == 0) {
 			theme_register_refresh(settingsrow_refresh_theme);
@@ -426,7 +546,7 @@ lv_obj_t *settingsrow_slider(lv_obj_t *parent, const char *name, int steps, lv_o
 
 // The switch and the gap the name must not reach into. 68 is the switch, 16 is
 // the space between the two.
-#define TOGGLE_RESERVED (68 + 16)
+#define TOGGLE_RESERVED (94 + 16)
 
 // How far beyond its 68 x 36 a switch still takes a tap: a fingertip on this
 // panel is wider than the switch is tall.
@@ -455,15 +575,19 @@ static void switch_tap_cb(lv_event_t *e) {
 
 lv_obj_t *settingsrow_switch(lv_obj_t *parent, lv_event_cb_t cb) {
 	lv_obj_t *sw = lv_switch_create(parent);
-	lv_obj_set_size(sw, 68, 36);
+	lv_obj_remove_style_all(sw);
+	lv_obj_set_size(sw, 94, 36);
 	// Not checkable: the state changes in switch_tap_cb instead of on RELEASED.
 	lv_obj_set_checkable(sw, false);
 	lv_obj_set_ext_click_area(sw, SWITCH_TOUCH_MARGIN);
-	// Shared theme styles rather than colours frozen at creation: a hand-set
-	// colour would keep the palette the row was built under, leaving off-toggles
-	// white after a switch to the dark theme.
-	lv_obj_add_style(sw, &theme_style_switch, LV_PART_MAIN);
-	lv_obj_add_style(sw, &theme_style_switch_checked, LV_PART_INDICATOR | LV_STATE_CHECKED);
+	lv_obj_set_style_bg_opa(sw, LV_OPA_TRANSP, LV_PART_MAIN);
+	lv_obj_set_style_bg_image_opa(sw, LV_OPA_COVER, LV_PART_MAIN);
+	lv_obj_set_style_bg_image_tiled(sw, false, LV_PART_MAIN);
+	lv_obj_set_style_bg_image_src(sw, &cp_toggle_off, LV_PART_MAIN | LV_STATE_DEFAULT);
+	lv_obj_set_style_bg_image_src(sw, &cp_toggle_on, LV_PART_MAIN | LV_STATE_CHECKED);
+	lv_obj_set_style_bg_image_opa(sw, LV_OPA_40, LV_PART_MAIN | LV_STATE_DISABLED);
+	lv_obj_set_style_opa(sw, LV_OPA_TRANSP, LV_PART_INDICATOR);
+	lv_obj_set_style_opa(sw, LV_OPA_TRANSP, LV_PART_KNOB);
 	lv_obj_add_event_cb(sw, switch_tap_cb, LV_EVENT_CLICKED, sw);
 	if (cb) {
 		lv_obj_add_event_cb(sw, cb, LV_EVENT_VALUE_CHANGED, NULL);
@@ -488,8 +612,19 @@ lv_obj_t *settingsrow_toggle(lv_obj_t *parent, const char *name, lv_obj_t **swit
 	lv_obj_set_style_max_width(label, lv_pct(100), 0);
 	lv_obj_set_style_pad_right(label, TOGGLE_RESERVED, 0);
 
+	lv_obj_set_style_bg_opa(card, LV_OPA_TRANSP, 0);
+	lv_obj_set_style_border_width(card, 0, 0);
+	lv_obj_set_style_pad_left(label, 16, 0);
+	lv_obj_set_style_text_font(label, &font_ui_18, 0);
+	lv_obj_set_style_text_color(label, lv_color_hex(0xFCEE0A), 0);
+	lv_obj_add_event_cb(card, cyber_row_draw_cb, LV_EVENT_DRAW_MAIN, NULL);
+	lv_obj_add_event_cb(card, cyber_row_style_cb, LV_EVENT_PRESSED, NULL);
+	lv_obj_add_event_cb(card, cyber_row_style_cb, LV_EVENT_RELEASED, NULL);
+	lv_obj_add_event_cb(card, cyber_row_style_cb, LV_EVENT_PRESS_LOST, NULL);
+	lv_obj_add_event_cb(card, cyber_row_style_cb, LV_EVENT_FOCUSED, NULL);
+	lv_obj_add_event_cb(card, cyber_row_style_cb, LV_EVENT_DEFOCUSED, NULL);
 	lv_obj_t *toggle = settingsrow_switch(card, cb);
-	lv_obj_align(toggle, LV_ALIGN_RIGHT_MID, 0, 0);
+	lv_obj_align(toggle, LV_ALIGN_RIGHT_MID, -8, 0);
 
 	if (switch_out) {
 		*switch_out = toggle;
@@ -516,7 +651,7 @@ void settingsrow_toggle_expandable(lv_obj_t *card, lv_obj_t *name, lv_obj_t *tog
 	te->name = name;
 	te->toggle = toggle;
 	te->content = content;
-	te->closed_h = ROW_HEIGHT;
+	te->closed_h = ROW_HEIGHT < 64 ? 64 : ROW_HEIGHT;
 	te->open_h = (int)lv_obj_get_height(card);
 	lv_obj_set_user_data(card, te);
 }
@@ -532,14 +667,16 @@ void settingsrow_toggle_expanded(lv_obj_t *card, bool expanded) {
 		lv_obj_set_hidden(te->content, false);
 		// Name and switch move up to the card's first line to make room for
 		// the content below them.
-		lv_obj_align(te->name, LV_ALIGN_TOP_LEFT, 0, 0);
-		lv_obj_align(te->toggle, LV_ALIGN_TOP_RIGHT, 0, -4);
+		lv_obj_align(te->name, LV_ALIGN_TOP_LEFT, 0, 22);
+		lv_obj_update_layout(te->toggle);
+		int32_t ty = 22 + (lv_font_get_line_height(&font_ui_18) - lv_obj_get_height(te->toggle)) / 2;
+		lv_obj_align(te->toggle, LV_ALIGN_TOP_RIGHT, -8, ty);
 	} else {
 		lv_obj_set_height(card, te->closed_h);
 		lv_obj_set_hidden(te->content, true);
 		// Back to an ordinary toggle row.
 		lv_obj_align(te->name, LV_ALIGN_LEFT_MID, 0, 0);
-		lv_obj_align(te->toggle, LV_ALIGN_RIGHT_MID, 0, 0);
+		lv_obj_align(te->toggle, LV_ALIGN_RIGHT_MID, -8, 0);
 	}
 }
 
@@ -553,15 +690,29 @@ lv_obj_t *settingsrow_toggle_slider(lv_obj_t *parent, const char *name, int step
 	lv_obj_t *card = make_card(parent, name, NULL, TOGGLE_SLIDER_OPEN_H);
 	lv_obj_set_overflow_visible(card, true);
 
+	lv_obj_set_style_bg_opa(card, LV_OPA_TRANSP, 0);
+	lv_obj_set_style_border_width(card, 0, 0);
+	lv_obj_add_event_cb(card, cyber_header_draw_cb, LV_EVENT_DRAW_MAIN, NULL);
+	lv_obj_add_event_cb(card, cyber_row_style_cb, LV_EVENT_PRESSED, NULL);
+	lv_obj_add_event_cb(card, cyber_row_style_cb, LV_EVENT_RELEASED, NULL);
+	lv_obj_add_event_cb(card, cyber_row_style_cb, LV_EVENT_PRESS_LOST, NULL);
+	lv_obj_add_event_cb(card, cyber_row_style_cb, LV_EVENT_FOCUSED, NULL);
+	lv_obj_add_event_cb(card, cyber_row_style_cb, LV_EVENT_DEFOCUSED, NULL);
+
 	lv_obj_t *name_label = lv_obj_get_child(card, 0);
-	lv_obj_align(name_label, LV_ALIGN_TOP_LEFT, 0, 0);
+	lv_obj_align(name_label, LV_ALIGN_TOP_LEFT, 0, 22);
+	lv_obj_set_style_pad_left(name_label, 16, 0);
+	lv_obj_set_style_text_font(name_label, &font_ui_18, 0);
+	lv_obj_set_style_text_color(name_label, lv_color_hex(0xFCEE0A), 0);
 	lv_label_set_long_mode(name_label, LV_LABEL_LONG_WRAP);
 	lv_obj_set_width(name_label, lv_pct(100));
 	lv_obj_set_style_max_width(name_label, lv_pct(100), 0);
 	lv_obj_set_style_pad_right(name_label, TOGGLE_RESERVED, 0);
 
 	lv_obj_t *toggle = settingsrow_switch(card, toggle_cb);
-	lv_obj_align(toggle, LV_ALIGN_TOP_RIGHT, 0, -4);
+	lv_obj_update_layout(toggle);
+	int32_t ty = 22 + (lv_font_get_line_height(&font_ui_18) - lv_obj_get_height(toggle)) / 2;
+	lv_obj_align(toggle, LV_ALIGN_TOP_RIGHT, -8, ty);
 
 	// Everything below the name/switch lives in one container so the generic
 	// expand/collapse can show or hide it as a group.
@@ -577,7 +728,7 @@ lv_obj_t *settingsrow_toggle_slider(lv_obj_t *parent, const char *name, int step
 	lv_obj_t *content = lv_obj_create(card);
 	lv_obj_set_width(content, lv_obj_get_width(card));
 	lv_obj_set_height(content, TOGGLE_SLIDER_OPEN_H - 28 - 42);
-	lv_obj_align(content, LV_ALIGN_TOP_LEFT, -pad_l, 42);
+	lv_obj_align(content, LV_ALIGN_TOP_LEFT, -pad_l, 54);
 	lv_obj_set_style_bg_opa(content, LV_OPA_TRANSP, 0);
 	lv_obj_set_style_border_width(content, 0, 0);
 	lv_obj_set_style_pad_all(content, 0, 0);
@@ -588,8 +739,9 @@ lv_obj_t *settingsrow_toggle_slider(lv_obj_t *parent, const char *name, int step
 
 	lv_obj_t *value = lv_label_create(content);
 	lv_obj_add_style(value, &theme_style_text_dim, 0);
+	lv_obj_set_style_text_color(value, lv_color_hex(0xFF003C), 0);
 	lv_obj_set_style_text_font(value, &font_ui_22, 0);
-	lv_obj_align(value, LV_ALIGN_TOP_LEFT, 0, 0);
+	lv_obj_align(value, LV_ALIGN_BOTTOM_LEFT, 0, -40);
 
 	lv_obj_t *slider = make_slider(content, steps, slider_cb);
 	lv_obj_align(slider, LV_ALIGN_BOTTOM_MID, 0, -10);
@@ -660,13 +812,13 @@ void settingsrow_chevron_active(lv_obj_t *row, bool active) {
 	if (active) {
 		// Adwaita green, the "this one is on" colour, at full strength so it
 		// stands out against the muted grey of every other row.
-		lv_obj_set_style_image_recolor(chev, lv_color_make(46, 194, 126), 0);
+		lv_obj_set_style_image_recolor(chev, lv_color_hex(0xFF003C), 0);
 		lv_obj_set_style_image_recolor_opa(chev, LV_OPA_COVER, 0);
 		lv_obj_set_style_image_opa(chev, LV_OPA_COVER, 0);
 	} else {
-		lv_obj_remove_local_style_prop(chev, LV_STYLE_IMAGE_RECOLOR, 0);
-		lv_obj_remove_local_style_prop(chev, LV_STYLE_IMAGE_RECOLOR_OPA, 0);
-		lv_obj_set_style_image_opa(chev, LV_OPA_60, 0);
+		lv_obj_set_style_image_recolor(chev, lv_color_hex(0xFF003C), 0);
+		lv_obj_set_style_image_recolor_opa(chev, LV_OPA_COVER, 0);
+		lv_obj_set_style_image_opa(chev, LV_OPA_COVER, 0);
 	}
 }
 
@@ -688,7 +840,8 @@ lv_obj_t *settingsrow_heading(lv_obj_t *parent, const char *title) {
 	lv_obj_add_style(heading, &theme_style_text_dim, 0);
 	// The face of an album's disc headings ("Disc 2"), so a section of a page
 	// and a disc of a record read as the same kind of heading.
-	lv_obj_set_style_text_font(heading, &font_ui_20_bold, 0);
+	lv_obj_set_style_text_font(heading, &font_ui_24, 0);
+	lv_obj_set_style_text_color(heading, lv_color_hex(0xFCEE0A), 0);
 	lv_obj_set_style_pad_top(heading, 14, 0);
 	lv_obj_set_style_pad_hor(heading, 6, 0);
 	return heading;
@@ -701,7 +854,7 @@ lv_obj_t *settingsrow_add(lv_obj_t *parent, const char *name, lv_obj_t **value_o
 	lv_obj_set_height(row, ROW_HEIGHT);
 	lv_obj_add_style(row, &theme_style_card, 0);
 	lv_obj_add_style(row, &theme_style_card_pressed, LV_STATE_PRESSED);
-	lv_obj_set_style_radius(row, ROW_RADIUS, 0);
+	lv_obj_set_style_radius(row, 2, 0);
 	lv_obj_set_style_shadow_width(row, 0, 0);
 	lv_obj_set_style_pad_hor(row, 20, 0);
 	// Presses bubble up to the page container, so the swipe-back drag can start
@@ -732,6 +885,7 @@ lv_obj_t *settingsrow_add(lv_obj_t *parent, const char *name, lv_obj_t **value_o
 	if (value_out) {
 		*value_out = lv_label_create(row);
 		lv_obj_add_style(*value_out, &theme_style_text_dim, 0);
+		lv_obj_set_style_text_color(*value_out, lv_color_hex(0xFF003C), 0);
 		lv_obj_set_style_text_font(*value_out, &font_ui_24, 0);
 		lv_obj_align(*value_out, LV_ALIGN_RIGHT_MID, 0, 0);
 		lv_obj_add_event_cb(*value_out, row_value_resized_cb, LV_EVENT_SIZE_CHANGED, row);
@@ -740,8 +894,9 @@ lv_obj_t *settingsrow_add(lv_obj_t *parent, const char *name, lv_obj_t **value_o
 		// with a value use their right edge for the value instead.
 		lv_obj_t *chev = lv_image_create(row);
 		lv_image_set_src(chev, &icon_chevron_right);
-		lv_obj_add_style(chev, &theme_style_icon, 0);
-		lv_obj_set_style_image_opa(chev, LV_OPA_60, 0);
+		lv_obj_set_style_image_recolor(chev, lv_color_hex(0xFF003C), 0);
+		lv_obj_set_style_image_recolor_opa(chev, LV_OPA_COVER, 0);
+		lv_obj_set_style_image_opa(chev, LV_OPA_COVER, 0);
 		lv_obj_align(chev, LV_ALIGN_RIGHT_MID, 0, 0);
 	}
 
@@ -801,31 +956,41 @@ lv_obj_t *settingsrow_toggle_pills(lv_obj_t *parent, const char *title, lv_event
 	lv_obj_set_width(card, lv_pct(100));
 	lv_obj_set_height(card, LV_SIZE_CONTENT);
 	lv_obj_add_style(card, &theme_style_card, 0);
-	lv_obj_set_style_radius(card, 12, 0);
+	lv_obj_set_style_bg_opa(card, LV_OPA_TRANSP, 0);
+	lv_obj_set_style_radius(card, 0, 0);
 	lv_obj_set_style_border_width(card, 0, 0);
 	lv_obj_set_style_shadow_width(card, 0, 0);
-	lv_obj_set_style_pad_all(card, 20, 0);
-	lv_obj_set_style_pad_row(card, 18, 0);
+	lv_obj_set_style_pad_all(card, 0, 0);
+	lv_obj_set_style_pad_row(card, 10, 0);
 	lv_obj_set_scrollable(card, false);
 	lv_obj_set_event_bubble(card, true);
 	lv_obj_set_flex_flow(card, LV_FLEX_FLOW_COLUMN);
 	lv_obj_set_flex_align(card, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
 
 	lv_obj_t *head = lv_obj_create(card);
-	lv_obj_set_size(head, lv_pct(100), LV_SIZE_CONTENT);
-	lv_obj_set_style_bg_opa(head, 0, 0);
+	lv_obj_set_size(head, lv_pct(100), ROW_HEIGHT);
+	lv_obj_set_style_bg_opa(head, LV_OPA_TRANSP, 0);
 	lv_obj_set_style_border_width(head, 0, 0);
-	lv_obj_set_style_pad_all(head, 0, 0);
+	lv_obj_set_style_pad_ver(head, 0, 0);
+	lv_obj_set_style_pad_left(head, 28, 0);
+	lv_obj_set_style_pad_right(head, 28, 0);
 	lv_obj_set_scrollable(head, false);
 	lv_obj_set_event_bubble(head, true);
 	lv_obj_set_flex_flow(head, LV_FLEX_FLOW_ROW);
 	lv_obj_set_flex_align(head, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
 	lv_obj_set_style_pad_gap(head, 12, 0);
+	lv_obj_add_event_cb(head, cyber_row_draw_cb, LV_EVENT_DRAW_MAIN, NULL);
+	lv_obj_add_event_cb(head, cyber_row_style_cb, LV_EVENT_PRESSED, NULL);
+	lv_obj_add_event_cb(head, cyber_row_style_cb, LV_EVENT_RELEASED, NULL);
+	lv_obj_add_event_cb(head, cyber_row_style_cb, LV_EVENT_PRESS_LOST, NULL);
+	lv_obj_add_event_cb(head, cyber_row_style_cb, LV_EVENT_FOCUSED, NULL);
+	lv_obj_add_event_cb(head, cyber_row_style_cb, LV_EVENT_DEFOCUSED, NULL);
 
 	lv_obj_t *name = lv_label_create(head);
 	lv_label_set_text(name, tr(title));
 	lv_obj_add_style(name, &theme_style_text, 0);
-	lv_obj_set_style_text_font(name, &font_ui_24, 0);
+	lv_obj_set_style_text_font(name, &font_ui_18, 0);
+	lv_obj_set_style_text_color(name, lv_color_hex(0xFCEE0A), 0);
 	// The name takes what is left after the switch and wraps inside it. Without
 	// this a long title -- "Compensazione guadagno DSD" in Italian, longer still
 	// in German -- runs straight under the switch.
@@ -858,8 +1023,7 @@ lv_obj_t *settingsrow_pills(lv_obj_t *parent, const char *title, lv_obj_t **pill
 	lv_obj_set_width(card, lv_pct(100));
 	lv_obj_set_height(card, LV_SIZE_CONTENT);
 	lv_obj_add_style(card, &theme_style_card, 0);
-	lv_obj_set_style_radius(card, 12, 0);
-	lv_obj_set_style_border_width(card, 0, 0);
+	lv_obj_set_style_radius(card, 2, 0);
 	lv_obj_set_style_shadow_width(card, 0, 0);
 	lv_obj_set_style_pad_all(card, 20, 0);
 	lv_obj_set_style_pad_row(card, 18, 0);
@@ -917,8 +1081,11 @@ void settingsrow_pill_active(lv_obj_t *pill, bool active) {
 	if (!pill) {
 		return;
 	}
-	lv_obj_set_style_bg_color(pill, active ? theme()->accent : theme()->surface_pressed, 0);
-	lv_obj_set_style_text_color(lv_obj_get_child(pill, 0), active ? lv_color_white() : theme()->text_primary, 0);
+	lv_obj_set_style_bg_color(pill, active ? lv_color_hex(0xFCEE0A) : lv_color_hex(0x0A0E14), 0);
+	lv_obj_set_style_border_width(pill, 1, 0);
+	lv_obj_set_style_border_color(pill, active ? lv_color_hex(0xFCEE0A) : lv_color_hex(0x00F0FF), 0);
+	lv_obj_set_style_border_opa(pill, active ? LV_OPA_COVER : LV_OPA_60, 0);
+	lv_obj_set_style_text_color(lv_obj_get_child(pill, 0), active ? lv_color_hex(0x000000) : lv_color_hex(0x00F0FF), 0);
 }
 
 // ---------------------------------------------------------------------------
@@ -978,6 +1145,7 @@ static void wheel_unit(lv_obj_t *parent, const char *text) {
 	lv_obj_t *label = lv_label_create(parent);
 	lv_label_set_text(label, text);
 	lv_obj_add_style(label, &theme_style_text_dim, 0);
+	lv_obj_set_style_text_color(label, lv_color_hex(0xFF003C), 0);
 	lv_obj_set_style_text_font(label, &font_ui_22, 0);
 }
 
@@ -1042,4 +1210,14 @@ void settingsrow_duration_repaint(settingsrow_duration_t *d) {
 	}
 	paint_duration_roller(d->hours);
 	paint_duration_roller(d->minutes);
+}
+
+void settingsrow_reset_scroll(lv_obj_t *screen) {
+	if (!screen) {
+		return;
+	}
+	lv_obj_t *container = (lv_obj_t *)lv_obj_get_user_data(screen);
+	if (container && lv_obj_check_type(container, &lv_obj_class)) {
+		lv_obj_scroll_to_y(container, 0, LV_ANIM_OFF);
+	}
 }

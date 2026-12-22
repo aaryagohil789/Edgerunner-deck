@@ -56,7 +56,7 @@ static void refresh(void) {
 		lv_label_set_text(device_label, st.device);
 		lv_label_set_text(format_label, "");
 		lv_label_set_text(status_label, st.error);
-		lv_obj_set_style_text_color(status_label, lv_color_make(224, 27, 36), 0);
+		lv_obj_set_style_text_color(status_label, lv_color_hex(0xFF003C), 0);
 		return;
 	}
 
@@ -288,6 +288,8 @@ void btreceiverpage_init(gui_config_t *cfg) {
 	lv_obj_t *codec_glyph = lv_image_create(codec_btn);
 	lv_image_set_src(codec_glyph, &icon_change_codec);
 	lv_obj_add_style(codec_glyph, &theme_style_icon, 0);
+	lv_obj_set_style_image_recolor(codec_glyph, lv_color_hex(0xFF003C), 0);
+	lv_obj_set_style_image_recolor_opa(codec_glyph, LV_OPA_COVER, 0);
 	lv_obj_center(codec_glyph);
 
 	// Straight into the flex flow with no alignment of its own: the container

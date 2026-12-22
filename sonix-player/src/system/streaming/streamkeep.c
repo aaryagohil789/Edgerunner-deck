@@ -375,7 +375,7 @@ static void *keep_worker(void *arg) {
 	if (!ok) {
 		char download_error[192];
 		long id = tidalcache_track_id(path);
-		if (id && tidalcache_download_error(id, download_error, sizeof(download_error))) {
+		if (0) {
 			snprintf(error_message, sizeof(error_message), "%s", download_error);
 		}
 	}

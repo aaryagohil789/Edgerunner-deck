@@ -87,7 +87,7 @@ static void refresh(void) {
 		// The same wording as every other network-dependent page, in the normal
 		// text color: this is an instruction, not a footnote.
 		lv_label_set_text(status_label, tr("enable_wi_fi_first"));
-		lv_obj_set_style_text_color(status_label, theme()->text_primary, 0);
+		lv_obj_set_style_text_color(status_label, lv_color_hex(0xFF003C), 0);
 		lv_obj_add_state(toggle, LV_STATE_DISABLED);
 		hide_receiver();
 		show(wifi_row);
@@ -243,7 +243,9 @@ void airplay_page_init(gui_config_t *cfg) {
 	glyph = lv_image_create(container);
 	lv_image_set_src(glyph, &icon_airplay_page);
 	lv_obj_add_style(glyph, &theme_style_icon, 0);
-	lv_obj_set_style_image_opa(glyph, LV_OPA_40, 0);
+	lv_obj_set_style_image_recolor(glyph, lv_color_hex(0x00F0FF), 0);
+	lv_obj_set_style_image_recolor_opa(glyph, LV_OPA_COVER, 0);
+	lv_obj_set_style_image_opa(glyph, LV_OPA_COVER, 0);
 	lv_obj_set_style_margin_top(glyph, 40, 0);
 	lv_obj_set_style_margin_bottom(glyph, 28, 0);
 	lv_obj_set_style_align(glyph, LV_ALIGN_CENTER, 0);
@@ -251,6 +253,7 @@ void airplay_page_init(gui_config_t *cfg) {
 	title_label = lv_label_create(container);
 	lv_obj_set_width(title_label, lv_pct(100));
 	lv_obj_add_style(title_label, &theme_style_text, 0);
+	lv_obj_set_style_text_color(title_label, lv_color_hex(0xFF003C), 0);
 	lv_obj_set_style_text_font(title_label, &font_ui_26, 0);
 	lv_obj_set_style_text_align(title_label, LV_TEXT_ALIGN_CENTER, 0);
 	scrolltext_apply(title_label);
@@ -258,6 +261,7 @@ void airplay_page_init(gui_config_t *cfg) {
 	artist_label = lv_label_create(container);
 	lv_obj_set_width(artist_label, lv_pct(100));
 	lv_obj_add_style(artist_label, &theme_style_text_dim, 0);
+	lv_obj_set_style_text_color(artist_label, lv_color_hex(0xFF003C), 0);
 	lv_obj_set_style_text_font(artist_label, &font_ui_22, 0);
 	lv_obj_set_style_text_align(artist_label, LV_TEXT_ALIGN_CENTER, 0);
 	lv_obj_set_style_pad_top(artist_label, 6, 0);
@@ -266,6 +270,7 @@ void airplay_page_init(gui_config_t *cfg) {
 	album_label = lv_label_create(container);
 	lv_obj_set_width(album_label, lv_pct(100));
 	lv_obj_add_style(album_label, &theme_style_text_dim, 0);
+	lv_obj_set_style_text_color(album_label, lv_color_hex(0xFF003C), 0);
 	lv_obj_set_style_text_font(album_label, &font_ui_20, 0);
 	lv_obj_set_style_text_align(album_label, LV_TEXT_ALIGN_CENTER, 0);
 	scrolltext_apply(album_label);
@@ -274,6 +279,7 @@ void airplay_page_init(gui_config_t *cfg) {
 	lv_obj_set_width(status_label, lv_pct(100));
 	lv_label_set_long_mode(status_label, LV_LABEL_LONG_WRAP);
 	lv_obj_add_style(status_label, &theme_style_text_dim, 0);
+	lv_obj_set_style_text_color(status_label, lv_color_hex(0xFF003C), 0);
 	lv_obj_set_style_text_font(status_label, &font_ui_20, 0);
 	lv_obj_set_style_text_align(status_label, LV_TEXT_ALIGN_CENTER, 0);
 	lv_obj_set_style_pad_hor(status_label, 4, 0);
@@ -283,6 +289,12 @@ void airplay_page_init(gui_config_t *cfg) {
 	// the Wi-Fi settings row leads to where it gets fixed.
 	wifi_row = settingsrow_add(container, "wi_fi_settings", NULL, wifi_row_cb, NULL);
 	lv_obj_set_style_margin_top(wifi_row, 16, 0);
+	lv_obj_set_style_radius(wifi_row, 2, 0);
+	lv_obj_set_style_bg_color(wifi_row, lv_color_hex(0x00F0FF), 0);
+	lv_obj_set_style_bg_opa(wifi_row, LV_OPA_10, 0);
+	lv_obj_set_style_border_color(wifi_row, lv_color_hex(0x00F0FF), 0);
+	lv_obj_set_style_border_opa(wifi_row, LV_OPA_50, 0);
+	lv_obj_set_style_border_width(wifi_row, 1, 0);
 	hide(wifi_row);
 
 	poll_timer = lv_timer_create(poll_cb, AP_POLL_MS, NULL);

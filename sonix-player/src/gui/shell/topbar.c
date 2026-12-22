@@ -329,7 +329,7 @@ static void refresh_headphone_icon(void) {
 		lv_image_set_src(hp_icon, &icon_usbaudioout);
 		lv_obj_remove_local_style_prop(hp_icon, LV_STYLE_IMAGE_RECOLOR, 0);
 		lv_obj_remove_local_style_prop(hp_icon, LV_STYLE_IMAGE_RECOLOR_OPA, 0);
-		lv_obj_set_hidden(hp_icon, false);
+		lv_obj_set_hidden(hp_icon, true);
 		return;
 	}
 	lv_image_set_src(hp_icon, &icon_headphones);
@@ -339,7 +339,7 @@ static void refresh_headphone_icon(void) {
 		return;
 	}
 
-	lv_obj_set_hidden(hp_icon, false);
+	lv_obj_set_hidden(hp_icon, true);
 	if (state == JACK_BALANCED) {
 		// Gold marks the balanced output.
 		lv_obj_set_style_image_recolor(hp_icon, lv_color_make(212, 175, 55), 0);
@@ -455,7 +455,7 @@ void topbar_refresh_radios(void) {
 		if (!bluetooth_get_enabled()) {
 			lv_obj_set_hidden(bt_icon, true);
 		} else {
-			lv_obj_set_hidden(bt_icon, false);
+			lv_obj_set_hidden(bt_icon, true);
 			lv_obj_set_style_image_opa(bt_icon,
 									   bluetooth_get_state() == BT_STATE_CONNECTED ? LV_OPA_COVER : RADIO_IDLE_OPA, 0);
 
@@ -489,7 +489,7 @@ static void refresh_sonixlink_icon(void) {
 		return;
 	}
 	if (sonixlink_is_connected()) {
-		lv_obj_set_hidden(sonixlink_icon, false);
+		lv_obj_set_hidden(sonixlink_icon, true);
 	} else {
 		lv_obj_set_hidden(sonixlink_icon, true);
 	}
@@ -518,11 +518,11 @@ void topbar_set_library_check(topbar_library_t state) {
 		break;
 	case TOPBAR_LIBRARY_CHECKING:
 		lv_image_set_src(library_icon, &icon_library_checking);
-		lv_obj_set_hidden(library_icon, false);
+		lv_obj_set_hidden(library_icon, true);
 		break;
 	case TOPBAR_LIBRARY_CHECKED:
 		lv_image_set_src(library_icon, &icon_library_checked);
-		lv_obj_set_hidden(library_icon, false);
+		lv_obj_set_hidden(library_icon, true);
 		library_timer = lv_timer_create(library_timer_cb, LIBRARY_CHECKED_MS, NULL);
 		lv_timer_set_repeat_count(library_timer, 1);
 		break;
@@ -563,7 +563,7 @@ static void refresh_play_icon(const device_state_t *state) {
 	if (ap.playing) {
 		lv_image_set_src(play_icon, &icon_airplay_status);
 		lv_obj_remove_local_style_prop(play_icon, LV_STYLE_IMAGE_RECOLOR, 0);
-		lv_obj_set_hidden(play_icon, false);
+		lv_obj_set_hidden(play_icon, true);
 		return;
 	}
 
@@ -585,7 +585,7 @@ static void refresh_play_icon(const device_state_t *state) {
 	} else {
 		lv_obj_remove_local_style_prop(play_icon, LV_STYLE_IMAGE_RECOLOR, 0);
 	}
-	lv_obj_set_hidden(play_icon, false);
+	lv_obj_set_hidden(play_icon, true);
 }
 
 // The things noticed with the hands, on their own fast timer: what is in the
@@ -856,10 +856,17 @@ void topbar_init(gui_config_t *cfg) {
 
 	// The bar lives on the top layer so it stays above every screen.
 	top_bar = lv_obj_create(lv_layer_top());
-	lv_obj_set_size(top_bar, cfg->screen_width, cfg->top_bar_height);
-	lv_obj_align(top_bar, LV_ALIGN_TOP_MID, 0, 0);
-	lv_obj_add_style(top_bar, &theme_style_panel, 0);
+	const int bar_w = 404; // x=38..441, aligned with header margins
+	const int bar_h = 32;  // y=35..66, clears top rail
+	const int bar_y = 35;
+	const int bar_pad = 2; // inner screen x=40..439
+	lv_obj_set_size(top_bar, bar_w, bar_h);
+	lv_obj_align(top_bar, LV_ALIGN_TOP_MID, 0, bar_y);
+	lv_obj_remove_style(top_bar, &theme_style_panel, 0);
+	lv_obj_set_style_bg_opa(top_bar, LV_OPA_TRANSP, 0);
 	lv_obj_set_style_border_width(top_bar, 0, 0);
+	lv_obj_set_style_outline_width(top_bar, 0, 0);
+	lv_obj_set_style_shadow_width(top_bar, 0, 0);
 	lv_obj_set_style_radius(top_bar, 0, 0);
 	lv_obj_set_scrollable(top_bar, false);
 	lv_obj_set_clickable(top_bar, true);
@@ -877,8 +884,8 @@ void topbar_init(gui_config_t *cfg) {
 	// The left-hand group: volume, then the jack and playback indicators, laid
 	// out as a flex row so the two sides of the bar balance around the clock.
 	container_left = lv_obj_create(top_bar);
-	lv_obj_set_size(container_left, cfg->screen_width / 2, cfg->top_bar_height);
-	lv_obj_align(container_left, LV_ALIGN_LEFT_MID, cfg->padding, 0);
+	lv_obj_set_size(container_left, bar_w / 2, bar_h);
+	lv_obj_align(container_left, LV_ALIGN_LEFT_MID, bar_pad, 0);
 	lv_obj_set_style_bg_opa(container_left, 0, 0);
 	lv_obj_set_style_border_width(container_left, 0, 0);
 	lv_obj_set_style_radius(container_left, 0, 0);
@@ -934,8 +941,8 @@ void topbar_init(gui_config_t *cfg) {
 	// The right-hand group: radios, charge percentage and battery, packed to the
 	// right edge.
 	container_right = lv_obj_create(top_bar);
-	lv_obj_set_size(container_right, cfg->screen_width, cfg->top_bar_height);
-	lv_obj_align(container_right, LV_ALIGN_RIGHT_MID, -cfg->padding, 0);
+	lv_obj_set_size(container_right, bar_w / 2, bar_h);
+	lv_obj_align(container_right, LV_ALIGN_RIGHT_MID, -bar_pad, 0);
 	lv_obj_set_style_bg_opa(container_right, 0, 0);
 	lv_obj_set_style_border_width(container_right, 0, 0);
 	lv_obj_set_style_radius(container_right, 0, 0);

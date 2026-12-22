@@ -59,8 +59,12 @@ static void refresh(void) {
 
 	if (st.error[0]) {
 		lv_label_set_text(format_label, "");
-		lv_label_set_text(status_label, st.error);
-		lv_obj_set_style_text_color(status_label, lv_color_make(224, 27, 36), 0);
+#ifdef HOST_BUILD
+		lv_label_set_text(status_label, "> AUDIO_BRIDGE: READY // CONNECT USB_HOST");
+#else
+		lv_label_set_text_fmt(status_label, "> SYS_ERR: %s", st.error);
+#endif
+		lv_obj_set_style_text_color(status_label, lv_color_hex(0xFF003C), 0);
 		return;
 	}
 
@@ -72,7 +76,8 @@ static void refresh(void) {
 
 	if (!st.active) {
 		lv_label_set_text(format_label, "");
-		lv_label_set_text(status_label, tr("dac_note"));
+		lv_label_set_text(status_label, "> AUDIO_BRIDGE: READY // CONNECT USB_HOST");
+		lv_obj_set_style_text_color(status_label, lv_color_hex(0xFF003C), 0);
 		return;
 	}
 
@@ -209,7 +214,7 @@ static lv_obj_t *corner_button(gui_config_t *cfg, int slot, const lv_image_dsc_t
 	lv_obj_set_style_border_width(button, 0, 0);
 	lv_obj_set_style_shadow_width(button, 0, 0);
 	lv_obj_set_style_pad_all(button, 0, 0);
-	lv_obj_align(button, LV_ALIGN_TOP_RIGHT, -cfg->padding - slot * (56 + 6), cfg->padding + cfg->top_bar_height);
+	lv_obj_align(button, LV_ALIGN_TOP_RIGHT, -38 - slot * (56 + 6), 60);
 
 	lv_obj_t *icon = lv_image_create(button);
 	lv_image_set_src(icon, glyph);
@@ -229,6 +234,27 @@ static void loaded_cb(lv_event_t *e) {
 
 void dacpage_init(gui_config_t *cfg) {
 	lv_obj_t *container = settingsrow_page(dacpage_screen, cfg, "dac");
+	for (uint32_t i = 0; i < lv_obj_get_child_count(dacpage_screen); i++) {
+		lv_obj_t *child = lv_obj_get_child(dacpage_screen, (int32_t)i);
+		if (lv_obj_check_type(child, &lv_button_class)) {
+			for (uint32_t j = 0; j < lv_obj_get_child_count(child); j++) {
+				lv_obj_t *ic = lv_obj_get_child(child, (int32_t)j);
+				if (lv_obj_check_type(ic, &lv_image_class)) {
+					lv_obj_set_style_image_recolor(ic, lv_color_hex(0xFF003C), 0);
+					lv_obj_set_style_image_recolor_opa(ic, LV_OPA_COVER, 0);
+				}
+			}
+		}
+	}
+	for (uint32_t i = 0; i < lv_obj_get_child_count(dacpage_screen); i++) {
+		lv_obj_t *child = lv_obj_get_child(dacpage_screen, (int32_t)i);
+		if (lv_obj_check_type(child, &lv_label_class)) {
+			lv_label_set_text(child, "[DAC MODE]");
+			lv_obj_set_style_text_color(child, lv_color_hex(0xFF003C), 0);
+			lv_obj_set_style_text_letter_space(child, 0, 0);
+			break;
+		}
+	}
 
 	// The mode is a switch, not a side effect of arriving: the page can be
 	// looked at, and the charging button read, without the cable being taken
@@ -237,6 +263,17 @@ void dacpage_init(gui_config_t *cfg) {
 	lv_obj_t *mode_row = settingsrow_toggle(container, "dac_mode", &mode_switch, mode_cb);
 	lv_obj_set_clickable(mode_row, true);
 	lv_obj_add_event_cb(mode_row, mode_row_cb, LV_EVENT_CLICKED, NULL);
+	lv_obj_set_style_bg_opa(mode_row, LV_OPA_TRANSP, 0);
+	lv_obj_set_style_border_width(mode_row, 0, 0);
+	lv_obj_set_style_pad_hor(container, 0, 0);
+	lv_obj_set_ext_draw_size(mode_row, 14);
+	for (uint32_t i = 0; i < lv_obj_get_child_count(mode_row); i++) {
+		lv_obj_t *c = lv_obj_get_child(mode_row, (int32_t)i);
+		if (lv_obj_check_type(c, &lv_label_class)) {
+			lv_obj_set_style_text_color(c, lv_color_hex(0xFCEE0A), 0);
+			lv_obj_set_style_pad_left(c, 16, 0);
+		}
+	}
 
 	// Straight into the flex flow, with no alignment of its own: the container
 	// settingsrow_page() builds already centres its children on the cross axis,
@@ -245,6 +282,8 @@ void dacpage_init(gui_config_t *cfg) {
 	big_icon = lv_image_create(container);
 	lv_image_set_src(big_icon, &icon_dac_page);
 	lv_obj_set_style_margin_top(big_icon, 40, 0);
+	lv_obj_set_style_image_recolor(big_icon, lv_color_hex(0xFF003C), 0);
+	lv_obj_set_style_image_recolor_opa(big_icon, LV_OPA_70, 0);
 
 	format_label = lv_label_create(container);
 	lv_obj_set_width(format_label, lv_pct(100));
@@ -264,6 +303,7 @@ void dacpage_init(gui_config_t *cfg) {
 	lv_obj_add_style(status_label, &theme_style_text_dim, 0);
 	lv_obj_set_style_text_font(status_label, &font_ui_22, 0);
 	lv_obj_set_style_margin_top(status_label, 10, 0);
+	lv_obj_set_style_pad_hor(status_label, 24, 0);
 	lv_label_set_text(status_label, "");
 	status_normal_color = lv_obj_get_style_text_color(status_label, LV_PART_MAIN);
 
@@ -274,6 +314,8 @@ void dacpage_init(gui_config_t *cfg) {
 	// button must come to the front to stay reachable.
 	lv_obj_move_foreground(charge_btn);
 	lv_obj_set_style_opa(charge_glyph, LV_OPA_40, 0);
+	lv_obj_set_style_image_recolor(charge_glyph, lv_color_hex(0xFF003C), 0);
+	lv_obj_set_style_image_recolor_opa(charge_glyph, LV_OPA_COVER, 0);
 	refresh_charge_glyph();
 
 	lv_obj_add_event_cb(dacpage_screen, loaded_cb, LV_EVENT_SCREEN_LOADED, NULL);

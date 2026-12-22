@@ -7,6 +7,7 @@
 #include "src/gui/shell/settingsrow.h"
 #include "src/gui/shell/switcher.h"
 #include "src/gui/shell/theme.h"
+#include "src/gui/shell/cyberpunk_bgs.h"
 #include "src/gui/settings/timeset.h"
 #include "src/system/core/config.h"
 #include "src/system/core/lang.h"
@@ -133,7 +134,7 @@ static lv_obj_t *make_row(lv_obj_t *parent, const char *name, int index) {
 
 	lv_obj_t *mark = lv_image_create(row);
 	lv_image_set_src(mark, &icon_check);
-	lv_obj_set_style_image_recolor(mark, CHECK_GREEN, 0);
+	lv_obj_set_style_image_recolor(mark, lv_color_hex(0xFCEE0A), 0);
 	lv_obj_set_style_image_recolor_opa(mark, LV_OPA_COVER, 0);
 	lv_obj_align(mark, LV_ALIGN_RIGHT_MID, 0, 0);
 	lv_obj_set_hidden(mark, true);
@@ -170,9 +171,13 @@ static void build_panel(gui_config_t *cfg) {
 	lv_obj_set_size(panel, cfg->screen_width, cfg->screen_height);
 	lv_obj_align(panel, LV_ALIGN_TOP_LEFT, 0, 0);
 	lv_obj_add_style(panel, &theme_style_screen, 0);
+	lv_obj_set_style_bg_image_src(panel, &background_bg, 0);
+	lv_obj_set_style_bg_image_opa(panel, LV_OPA_COVER, 0);
 	lv_obj_set_style_border_width(panel, 0, 0);
 	lv_obj_set_style_radius(panel, 0, 0);
 	lv_obj_set_style_pad_all(panel, cfg->padding, 0);
+	lv_obj_set_style_pad_hor(panel, 34, 0);
+	lv_obj_set_style_pad_bottom(panel, 48, 0);
 	lv_obj_set_scrollable(panel, false);
 	lv_obj_set_hidden(panel, true);
 	lv_obj_set_flex_flow(panel, LV_FLEX_FLOW_COLUMN);
@@ -184,7 +189,7 @@ static void build_panel(gui_config_t *cfg) {
 	lv_obj_set_style_pad_gap(panel, 18, 0);
 
 	// Where the status bar would be, if this panel did not cover it.
-	lv_obj_set_style_pad_top(panel, cfg->top_bar_height + 10, 0);
+	lv_obj_set_style_pad_top(panel, cfg->top_bar_height + 4, 0);
 
 	// The heading is the first item in the column rather than pinned out of it,
 	// the way the date panel does it: a pinned label is positioned from inside
@@ -193,7 +198,8 @@ static void build_panel(gui_config_t *cfg) {
 	panel_title = lv_label_create(panel);
 	lv_label_set_text(panel_title, "Lingua/Language"); // replaced by refresh_titles()
 	lv_obj_add_style(panel_title, &theme_style_text, 0);
-	lv_obj_set_style_text_font(panel_title, &font_ui_32, 0);
+	lv_obj_set_style_text_font(panel_title, &font_ui_28, 0);
+	lv_obj_set_style_text_color(panel_title, lv_color_hex(0xFF003C), 0);
 
 	// The list takes whatever is left between the heading and the button, and
 	// scrolls inside it. Sized to its content instead, five languages already
@@ -217,16 +223,21 @@ static void build_panel(gui_config_t *cfg) {
 
 	lv_obj_t *confirm = lv_btn_create(panel);
 	lv_obj_set_size(confirm, 228, 64);
-	lv_obj_set_style_radius(confirm, LV_RADIUS_CIRCLE, 0);
-	lv_obj_set_style_bg_color(confirm, theme()->accent, 0);
+	lv_obj_set_style_radius(confirm, 2, 0);
+	lv_obj_set_style_bg_color(confirm, lv_color_hex(0x00F0FF), 0);
+	lv_obj_set_style_bg_opa(confirm, LV_OPA_20, 0);
+	lv_obj_set_style_border_color(confirm, lv_color_hex(0x00F0FF), 0);
+	lv_obj_set_style_border_opa(confirm, LV_OPA_80, 0);
+	lv_obj_set_style_border_width(confirm, 2, 0);
+	lv_obj_set_style_bg_color(confirm, lv_color_hex(0xFCEE0A), LV_STATE_PRESSED);
+	lv_obj_set_style_border_color(confirm, lv_color_hex(0xFCEE0A), LV_STATE_PRESSED);
 	lv_obj_set_style_shadow_width(confirm, 0, 0);
-	lv_obj_set_style_border_width(confirm, 0, 0);
 	lv_obj_add_event_cb(confirm, confirm_cb, LV_EVENT_CLICKED, NULL);
 
 	lv_obj_t *confirm_label = lv_label_create(confirm);
 	lv_label_set_text(confirm_label, tr("confirm"));
 	lv_obj_set_style_text_font(confirm_label, &font_ui_24, 0);
-	lv_obj_set_style_text_color(confirm_label, lv_color_white(), 0);
+	lv_obj_set_style_text_color(confirm_label, lv_color_hex(0x00F0FF), 0);
 	lv_obj_center(confirm_label);
 }
 

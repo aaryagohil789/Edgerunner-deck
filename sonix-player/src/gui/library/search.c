@@ -509,8 +509,7 @@ static void row_create(row_t *row) {
 	lv_obj_set_size(button, lv_pct(100), SEARCH_ROW_H);
 	lv_obj_add_style(button, &theme_style_card, 0);
 	lv_obj_add_style(button, &theme_style_card_pressed, LV_STATE_PRESSED);
-	lv_obj_set_style_radius(button, 12, 0);
-	lv_obj_set_style_border_width(button, 0, 0);
+	lv_obj_set_style_radius(button, 2, 0);
 	lv_obj_set_style_shadow_width(button, 0, 0);
 	lv_obj_set_style_pad_hor(button, 16, 0);
 	lv_obj_set_event_bubble(button, true);
@@ -556,8 +555,9 @@ static void row_create(row_t *row) {
 
 	row->chevron = lv_image_create(button);
 	lv_image_set_src(row->chevron, &icon_chevron_right);
-	lv_obj_add_style(row->chevron, &theme_style_icon, 0);
-	lv_obj_set_style_image_opa(row->chevron, LV_OPA_60, 0);
+	lv_obj_set_style_image_recolor(row->chevron, lv_color_hex(0xFF003C), 0);
+	lv_obj_set_style_image_recolor_opa(row->chevron, LV_OPA_COVER, 0);
+	lv_obj_set_style_image_opa(row->chevron, LV_OPA_COVER, 0);
 }
 
 // ---------------------------------------------------------------------------
@@ -842,9 +842,18 @@ void search_init(gui_config_t *cfg) {
 	lv_obj_set_scrollbar_mode(field, LV_SCROLLBAR_MODE_OFF);
 	lv_obj_align(field, LV_ALIGN_TOP_LEFT, cfg->padding, top);
 	lv_obj_add_style(field, &theme_style_card, 0);
-	lv_obj_set_style_radius(field, 12, 0);
-	lv_obj_set_style_border_width(field, 0, 0);
+	lv_obj_set_style_radius(field, 2, 0);
+	lv_obj_set_style_bg_color(field, lv_color_hex(0x00F0FF), 0);
+	lv_obj_set_style_bg_opa(field, LV_OPA_10, 0);
+	lv_obj_set_style_border_color(field, lv_color_hex(0x00F0FF), 0);
+	lv_obj_set_style_border_opa(field, LV_OPA_80, 0);
+	lv_obj_set_style_border_width(field, 1, 0);
 	lv_obj_set_style_shadow_width(field, 0, 0);
+	lv_obj_set_style_text_color(field, lv_color_hex(0x00F0FF), 0);
+	lv_obj_set_style_text_color(field, lv_color_hex(0x00F0FF), LV_PART_TEXTAREA_PLACEHOLDER);
+	lv_obj_set_style_text_opa(field, LV_OPA_60, LV_PART_TEXTAREA_PLACEHOLDER);
+	lv_obj_set_style_border_color(field, lv_color_hex(0xFCEE0A), LV_STATE_FOCUSED);
+	lv_obj_set_style_border_opa(field, LV_OPA_COVER, LV_STATE_FOCUSED);
 	lv_obj_set_style_pad_all(field, 14, 0);
 	lv_obj_set_style_text_font(field, &font_ui_24, 0);
 	lv_obj_add_event_cb(field, field_changed_cb, LV_EVENT_VALUE_CHANGED, NULL);

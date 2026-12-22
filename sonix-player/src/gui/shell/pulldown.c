@@ -63,13 +63,23 @@ static void show_armed(pull_t *pull, bool armed) {
 	pull->armed = armed;
 	lv_image_set_src(pull->icon, armed ? &icon_refresh : &icon_chevron_down);
 	if (armed) {
-		lv_obj_remove_style(pull->disc, &theme_style_card, 0);
-		lv_obj_add_style(pull->disc, &theme_style_accent_bg, 0);
-		lv_obj_set_style_image_recolor(pull->icon, lv_color_white(), 0);
+		lv_obj_remove_style(pull->disc, &theme_style_accent_bg, 0);
+		lv_obj_set_style_bg_color(pull->disc, lv_color_hex(0x0A0E14), 0);
+		lv_obj_set_style_bg_opa(pull->disc, LV_OPA_COVER, 0);
+		lv_obj_set_style_border_color(pull->disc, lv_color_hex(0x00F0FF), 0);
+		lv_obj_set_style_border_width(pull->disc, 2, 0);
+		lv_obj_set_style_image_recolor(pull->icon, lv_color_hex(0x00F0FF), 0);
+		lv_obj_set_style_image_recolor_opa(pull->icon, LV_OPA_COVER, 0);
+		lv_obj_set_style_text_color(pull->label, lv_color_hex(0xFCEE0A), 0);
 	} else {
 		lv_obj_remove_style(pull->disc, &theme_style_accent_bg, 0);
-		lv_obj_add_style(pull->disc, &theme_style_card, 0);
-		lv_obj_remove_local_style_prop(pull->icon, LV_STYLE_IMAGE_RECOLOR, 0);
+		lv_obj_set_style_bg_color(pull->disc, lv_color_hex(0x0A0E14), 0);
+		lv_obj_set_style_bg_opa(pull->disc, LV_OPA_COVER, 0);
+		lv_obj_set_style_border_color(pull->disc, lv_color_hex(0x00F0FF), 0);
+		lv_obj_set_style_border_width(pull->disc, 1, 0);
+		lv_obj_set_style_image_recolor(pull->icon, lv_color_hex(0x00F0FF), 0);
+		lv_obj_set_style_image_recolor_opa(pull->icon, LV_OPA_COVER, 0);
+		lv_obj_set_style_text_color(pull->label, lv_color_hex(0x00F0FF), 0);
 	}
 	lv_label_set_text(pull->label, tr(armed ? pull->release : pull->hint));
 }

@@ -207,14 +207,19 @@ void volume_overlay_init(gui_config_t *cfg) {
 	lv_obj_set_flex_grow(overlay_slider, 1);
 	lv_slider_set_range(overlay_slider, 0, 100);
 
-	lv_obj_set_style_radius(overlay_slider, LV_RADIUS_CIRCLE, LV_PART_MAIN);
-	lv_obj_set_style_radius(overlay_slider, LV_RADIUS_CIRCLE, LV_PART_INDICATOR);
+	lv_obj_set_style_radius(overlay_slider, 1, LV_PART_MAIN);
+	lv_obj_set_style_bg_color(overlay_slider, lv_color_hex(0x00F0FF), LV_PART_MAIN);
+	lv_obj_set_style_bg_opa(overlay_slider, LV_OPA_20, LV_PART_MAIN);
+	lv_obj_set_style_radius(overlay_slider, 1, LV_PART_INDICATOR);
+	lv_obj_set_style_bg_color(overlay_slider, lv_color_hex(0x00F0FF), LV_PART_INDICATOR);
 	lv_obj_set_style_bg_opa(overlay_slider, LV_OPA_COVER, LV_PART_INDICATOR);
 
-	lv_obj_set_style_radius(overlay_slider, LV_RADIUS_CIRCLE, LV_PART_KNOB);
-	lv_obj_set_style_bg_color(overlay_slider, lv_color_white(), LV_PART_KNOB);
+	lv_obj_set_style_radius(overlay_slider, 2, LV_PART_KNOB);
+	lv_obj_set_style_bg_color(overlay_slider, lv_color_hex(0x00F0FF), LV_PART_KNOB);
 	lv_obj_set_style_bg_opa(overlay_slider, LV_OPA_COVER, LV_PART_KNOB);
-	lv_obj_set_style_pad_all(overlay_slider, 7, LV_PART_KNOB);
+	lv_obj_set_style_border_color(overlay_slider, lv_color_hex(0xFCEE0A), LV_PART_KNOB);
+	lv_obj_set_style_border_width(overlay_slider, 2, LV_PART_KNOB);
+	lv_obj_set_style_pad_all(overlay_slider, 4, LV_PART_KNOB);
 	lv_obj_set_style_shadow_width(overlay_slider, 6, LV_PART_KNOB);
 	lv_obj_set_style_shadow_opa(overlay_slider, LV_OPA_30, LV_PART_KNOB);
 	lv_obj_set_style_shadow_color(overlay_slider, lv_color_black(), LV_PART_KNOB);

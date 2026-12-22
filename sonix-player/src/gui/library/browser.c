@@ -1630,6 +1630,11 @@ void browser_init(gui_config_t *cfg) {
 	// be a control with no meaning, and the walk down to an album passes
 	// through several of those.
 	shuffle_button = corner_button(cfg, 1, &icon_shuffle, shuffle_button_cb);
+	lv_obj_t *shuffle_icon = lv_obj_get_child(shuffle_button, 0);
+	if (shuffle_icon) {
+		lv_obj_set_style_image_recolor(shuffle_icon, lv_color_hex(0xFF003C), 0);
+		lv_obj_set_style_image_recolor_opa(shuffle_icon, LV_OPA_COVER, 0);
+	}
 
 	// Selection mode's buttons, in the same corner while it lasts, from the
 	// right: close, a playlist, the favourites, the queue.

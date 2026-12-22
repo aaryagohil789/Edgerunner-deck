@@ -22,7 +22,7 @@
 #define CARD_PAD 12
 #define AXIS_WIDTH 40
 #define TOP_ROW 30
-#define BOTTOM_ROW 30
+#define BOTTOM_ROW 48
 #define RIGHT_PAD 6
 #define KNOB 22
 #define KNOB_CHOSEN 30
@@ -177,7 +177,7 @@ static void render_plot(void) {
 
 	bool on = eq_get_enabled();
 	lv_color_t ink = theme()->text_secondary;
-	lv_color_t accent = on ? theme()->accent : theme()->text_secondary;
+	lv_color_t accent = on ? lv_color_hex(0xFCEE0A) : theme()->text_secondary;
 	float mid = (float)h / 2.0f;
 	float per_tenth = half_range() / (EQ_GAIN_MAX_DB * 10);
 
@@ -289,7 +289,7 @@ static void paint_band_card(void) {
 	lv_label_set_text(eq.band_title, text);
 	long_db(eq_get_band_tenths(eq.selected), text, sizeof(text));
 	lv_label_set_text(eq.band_value, text);
-	lv_obj_set_style_text_color(eq.band_value, eq_get_enabled() ? theme()->accent : theme()->text_secondary, 0);
+	lv_obj_set_style_text_color(eq.band_value, lv_color_hex(0xFF003C), 0);
 }
 
 static void paint_headroom(void) {
@@ -493,13 +493,14 @@ static lv_obj_t *corner_button(int slot, const lv_image_dsc_t *glyph, lv_event_c
 	lv_obj_set_style_border_width(button, 0, 0);
 	lv_obj_set_style_shadow_width(button, 0, 0);
 	lv_obj_set_style_pad_all(button, 0, 0);
-	lv_obj_align(button, LV_ALIGN_TOP_RIGHT, -eq.cfg->padding - slot * (56 + 6),
-				 eq.cfg->padding + eq.cfg->top_bar_height);
+	lv_obj_align(button, LV_ALIGN_TOP_RIGHT, -38 - slot * (56 + 6), 60);
 	lv_obj_add_event_cb(button, cb, LV_EVENT_CLICKED, NULL);
 
 	lv_obj_t *icon = lv_image_create(button);
 	lv_image_set_src(icon, glyph);
 	lv_obj_add_style(icon, &theme_style_icon, 0);
+	lv_obj_set_style_image_recolor(icon, lv_color_hex(0xFF003C), 0);
+	lv_obj_set_style_image_recolor_opa(icon, LV_OPA_COVER, 0);
 	lv_obj_center(icon);
 	return button;
 }
@@ -564,6 +565,7 @@ static void build_board(lv_obj_t *container) {
 	int col = (int)column_width();
 	for (int i = 0; i < EQ_BANDS; i++) {
 		eq.values[i] = small_label(eq.board, &font_ui_16);
+		lv_obj_set_style_text_color(eq.values[i], lv_color_hex(0xFF003C), 0);
 		lv_obj_set_width(eq.values[i], col + 6);
 		lv_obj_set_style_text_align(eq.values[i], LV_TEXT_ALIGN_CENTER, 0);
 		lv_obj_set_pos(eq.values[i], column_x(i) - (col + 6) / 2, 2);
@@ -572,9 +574,9 @@ static void build_board(lv_obj_t *container) {
 		char text[8];
 		freq_short(eq_band_freq[i], text, sizeof(text));
 		lv_label_set_text(eq.freqs[i], text);
-		lv_obj_set_width(eq.freqs[i], col + 6);
+		lv_obj_set_width(eq.freqs[i], col + 22);
 		lv_obj_set_style_text_align(eq.freqs[i], LV_TEXT_ALIGN_CENTER, 0);
-		lv_obj_set_pos(eq.freqs[i], column_x(i) - (col + 6) / 2, BOARD_HEIGHT - BOTTOM_ROW + 6);
+		lv_obj_set_pos(eq.freqs[i], column_x(i) - (col + 22) / 2, BOARD_HEIGHT - BOTTOM_ROW + ((i % 2) ? 18 : 2));
 
 		lv_obj_t *k = lv_obj_create(eq.board);
 		lv_obj_remove_style_all(k);
@@ -653,6 +655,7 @@ static lv_obj_t *note(lv_obj_t *parent, const char *text) {
 	lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
 	lv_obj_set_width(l, lv_pct(100));
 	lv_obj_add_style(l, &theme_style_text_dim, 0);
+	lv_obj_set_style_text_color(l, lv_color_hex(0xFF003C), 0);
 	lv_obj_set_style_text_font(l, &font_ui_20, 0);
 	if (text) {
 		lv_label_set_text(l, tr(text));

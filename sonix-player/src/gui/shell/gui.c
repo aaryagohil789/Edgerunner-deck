@@ -298,6 +298,8 @@ static void popup_show_icon(const char *text, const lv_image_dsc_t *icon, lv_col
 	}
 
 	lv_label_set_text(popup_label, tr(text));
+	bool is_update_missing = (text && strcmp(text, "system_update_file_missing") == 0);
+	lv_obj_set_style_text_color(popup_label, is_update_missing ? lv_color_hex(0xFF003C) : theme()->text_primary, 0);
 	// The card grows to whatever it has to say, rather than being a fixed box
 	// a longer message spills out of.
 	lv_obj_update_layout(popup);

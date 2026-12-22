@@ -297,12 +297,14 @@ static lv_obj_t *corner_button(gui_config_t *cfg, int slot, const lv_image_dsc_t
 	lv_obj_set_style_border_width(button, 0, 0);
 	lv_obj_set_style_shadow_width(button, 0, 0);
 	lv_obj_set_style_pad_all(button, 0, 0);
-	lv_obj_align(button, LV_ALIGN_TOP_RIGHT, -cfg->padding - slot * (56 + 6), cfg->padding + cfg->top_bar_height);
+	lv_obj_align(button, LV_ALIGN_TOP_RIGHT, -38 - slot * (56 + 6), 60);
 
 	lv_obj_t *icon = lv_image_create(button);
 	lv_image_set_src(icon, glyph);
 	// A style and not a recolour: a style follows the theme by itself.
 	lv_obj_add_style(icon, &theme_style_icon, 0);
+	lv_obj_set_style_image_recolor(icon, lv_color_hex(0xFF003C), 0);
+	lv_obj_set_style_image_recolor_opa(icon, LV_OPA_COVER, 0);
 	lv_obj_center(icon);
 	return button;
 }
@@ -382,6 +384,8 @@ void ebookpage_init(gui_config_t *cfg) {
 	lv_image_set_src(marks_icon, &icon_bookmark);
 	// A style and not a recolour: a style follows the theme by itself.
 	lv_obj_add_style(marks_icon, &theme_style_icon, 0);
+	lv_obj_set_style_image_recolor(marks_icon, lv_color_hex(0xFF003C), 0);
+	lv_obj_set_style_image_recolor_opa(marks_icon, LV_OPA_COVER, 0);
 	lv_obj_center(marks_icon);
 	lv_obj_set_style_pad_row(container, TILE_GAP, 0);
 
@@ -402,6 +406,8 @@ void ebookpage_init(gui_config_t *cfg) {
 	lv_obj_set_width(empty_note, lv_pct(100));
 	lv_obj_add_style(empty_note, &theme_style_text_dim, 0);
 	lv_obj_set_style_text_font(empty_note, &font_ui_20, 0);
+	lv_obj_set_style_text_color(empty_note, lv_color_hex(0xFF003C), 0);
+	lv_obj_set_style_pad_hor(empty_note, 24, 0);
 	lv_obj_set_style_text_align(empty_note, LV_TEXT_ALIGN_CENTER, 0);
 	lv_label_set_text(empty_note, tr("ebook_empty_note"));
 	lv_obj_set_hidden(empty_note, true);

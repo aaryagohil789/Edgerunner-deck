@@ -12,6 +12,7 @@
 #include "src/gui/shell/settingsrow.h"
 #include "src/gui/shell/tabbar.h"
 #include "src/gui/shell/theme.h"
+#include "src/gui/shell/cyberpunk_bgs.h"
 #include "src/gui/shell/topbar.h"
 #include "src/system/device/clock.h"
 #include "src/system/core/lang.h"
@@ -89,10 +90,22 @@ static void dst_paint(void) {
 			continue;
 		}
 		bool active = (i == 1) == on;
-		lv_obj_set_style_bg_color(dst_pills[i], active ? theme()->accent : theme()->surface_pressed, 0);
+		lv_obj_set_style_bg_color(dst_pills[i], lv_color_hex(0x00F0FF), 0);
+		lv_obj_set_style_bg_opa(dst_pills[i], active ? LV_OPA_20 : LV_OPA_10, 0);
+		lv_obj_set_style_border_color(dst_pills[i], lv_color_hex(0x00F0FF), 0);
+		lv_obj_set_style_border_opa(dst_pills[i], active ? LV_OPA_80 : LV_OPA_40, 0);
+		lv_obj_set_style_border_width(dst_pills[i], active ? 2 : 1, 0);
+		lv_obj_set_style_bg_color(dst_pills[i], lv_color_hex(0xFCEE0A), LV_STATE_FOCUSED);
+		lv_obj_set_style_bg_opa(dst_pills[i], LV_OPA_20, LV_STATE_FOCUSED);
+		lv_obj_set_style_border_color(dst_pills[i], lv_color_hex(0xFCEE0A), LV_STATE_FOCUSED);
+		lv_obj_set_style_border_opa(dst_pills[i], LV_OPA_COVER, LV_STATE_FOCUSED);
+		lv_obj_set_style_bg_color(dst_pills[i], lv_color_hex(0xFCEE0A), LV_STATE_PRESSED);
+		lv_obj_set_style_bg_opa(dst_pills[i], LV_OPA_30, LV_STATE_PRESSED);
+		lv_obj_set_style_border_color(dst_pills[i], lv_color_hex(0xFCEE0A), LV_STATE_PRESSED);
+		lv_obj_set_style_border_opa(dst_pills[i], LV_OPA_COVER, LV_STATE_PRESSED);
 		lv_obj_t *label = lv_obj_get_child(dst_pills[i], 0);
 		if (label) {
-			lv_obj_set_style_text_color(label, active ? lv_color_white() : theme()->text_primary, 0);
+			lv_obj_set_style_text_color(label, active ? lv_color_hex(0xFCEE0A) : lv_color_hex(0x00F0FF), 0);
 		}
 	}
 }
@@ -142,9 +155,14 @@ static void fill_numbers(char *out, size_t out_size, int first, int last, const 
 // saturated selection bar. Kept apart because these colours have to be
 // reapplied on a theme or accent change, not only at build time.
 static void paint_roller(lv_obj_t *roller) {
-	lv_obj_set_style_text_color(roller, theme()->text_secondary, 0);
-	lv_obj_set_style_bg_color(roller, theme()->surface_pressed, LV_PART_SELECTED);
-	lv_obj_set_style_text_color(roller, theme()->accent, LV_PART_SELECTED);
+	lv_obj_set_style_text_color(roller, lv_color_hex(0x00F0FF), 0);
+	lv_obj_set_style_text_opa(roller, LV_OPA_70, 0);
+	lv_obj_set_style_bg_color(roller, lv_color_hex(0xFCEE0A), LV_PART_SELECTED);
+	lv_obj_set_style_bg_opa(roller, LV_OPA_20, LV_PART_SELECTED);
+	lv_obj_set_style_border_color(roller, lv_color_hex(0xFCEE0A), LV_PART_SELECTED);
+	lv_obj_set_style_border_opa(roller, LV_OPA_80, LV_PART_SELECTED);
+	lv_obj_set_style_border_width(roller, 1, LV_PART_SELECTED);
+	lv_obj_set_style_text_color(roller, lv_color_hex(0x00F0FF), LV_PART_SELECTED);
 }
 
 static lv_obj_t *make_roller(lv_obj_t *parent, const char *options, int width) {
@@ -159,9 +177,10 @@ static lv_obj_t *make_roller(lv_obj_t *parent, const char *options, int width) {
 	lv_obj_set_style_text_line_space(roller, 14, 0);
 
 	lv_obj_set_style_bg_opa(roller, LV_OPA_COVER, LV_PART_SELECTED);
-	lv_obj_set_style_radius(roller, 10, LV_PART_SELECTED);
+	lv_obj_set_style_radius(roller, 2, LV_PART_SELECTED);
 	lv_obj_set_style_text_font(roller, &font_ui_24_bold, LV_PART_SELECTED);
 
+	lv_obj_set_style_text_align(roller, LV_TEXT_ALIGN_CENTER, 0);
 	paint_roller(roller);
 
 	// After the font and the line spacing, not before.
@@ -457,13 +476,7 @@ static void tz_open_cb(lv_event_t *e) {
 	// The list opens on the chosen entry, not at the top: with thirty-eight
 	// zones, scrolling from Baker Island to find one's own is a test of
 	// patience.
-	int selected = tz_selected_index();
-	if (selected >= 0 && tz_list) {
-		lv_obj_t *row = lv_obj_get_child(tz_list, selected);
-		if (row) {
-			lv_obj_scroll_to_view(row, LV_ANIM_OFF);
-		}
-	} else if (tz_list) {
+	if (tz_list) {
 		lv_obj_scroll_to_y(tz_list, 0, LV_ANIM_OFF);
 	}
 }
@@ -474,8 +487,12 @@ static lv_obj_t *make_card(lv_obj_t *parent) {
 	lv_obj_t *card = lv_obj_create(parent);
 	lv_obj_set_size(card, lv_pct(100), LV_SIZE_CONTENT);
 	lv_obj_add_style(card, &theme_style_card, 0);
-	lv_obj_set_style_radius(card, 12, 0);
-	lv_obj_set_style_border_width(card, 0, 0);
+	lv_obj_set_style_radius(card, 2, 0);
+	lv_obj_set_style_bg_color(card, lv_color_hex(0x00F0FF), 0);
+	lv_obj_set_style_bg_opa(card, LV_OPA_10, 0);
+	lv_obj_set_style_border_color(card, lv_color_hex(0x00F0FF), 0);
+	lv_obj_set_style_border_opa(card, LV_OPA_50, 0);
+	lv_obj_set_style_border_width(card, 1, 0);
 	lv_obj_set_style_shadow_width(card, 0, 0);
 	lv_obj_set_style_pad_all(card, 14, 0);
 	lv_obj_set_style_pad_gap(card, 10, 0);
@@ -841,14 +858,16 @@ static void timeset_refresh_theme(void) {
 			continue;
 		}
 		lv_obj_set_style_text_color(rollers[i], theme()->text_secondary, 0);
-		lv_obj_set_style_bg_color(rollers[i], theme()->surface_pressed, LV_PART_SELECTED);
+		lv_obj_set_style_bg_color(rollers[i], lv_color_hex(0xFCEE0A), LV_PART_SELECTED);
+		lv_obj_set_style_bg_opa(rollers[i], LV_OPA_20, LV_PART_SELECTED);
 		lv_obj_set_style_text_color(rollers[i], theme()->accent, LV_PART_SELECTED);
 	}
 
 	// And the pill: its fill is set by hand when the page is built, so it holds
 	// whichever accent was live then.
 	if (confirm_btn) {
-		lv_obj_set_style_bg_color(confirm_btn, theme()->accent, 0);
+		lv_obj_set_style_bg_color(confirm_btn, lv_color_hex(0x00F0FF), 0);
+		lv_obj_set_style_bg_opa(confirm_btn, LV_OPA_20, 0);
 	}
 
 	tabbar_set_active(&mode_tabs, clock_auto_enabled() ? MODE_AUTOMATIC : MODE_MANUAL);
@@ -903,6 +922,8 @@ static void build_timezone_panel(gui_config_t *cfg) {
 	lv_obj_t *back_icon = lv_image_create(back);
 	lv_image_set_src(back_icon, &icon_chevron_left);
 	lv_obj_add_style(back_icon, &theme_style_icon, 0);
+	lv_obj_set_style_image_recolor(back_icon, lv_color_hex(0xFF003C), 0);
+	lv_obj_set_style_image_recolor_opa(back_icon, LV_OPA_COVER, 0);
 	lv_obj_center(back_icon);
 
 	lv_obj_t *head_title = lv_label_create(head);
@@ -928,12 +949,16 @@ static void build_timezone_panel(gui_config_t *cfg) {
 		lv_obj_set_size(row, lv_pct(100), 74);
 		lv_obj_add_style(row, &theme_style_card, 0);
 		lv_obj_add_style(row, &theme_style_card_pressed, LV_STATE_PRESSED);
-		lv_obj_set_style_radius(row, 12, 0);
-		lv_obj_set_style_border_width(row, 0, 0);
+	lv_obj_set_style_radius(row, 2, 0);
+	lv_obj_set_style_bg_color(row, lv_color_hex(0x00F0FF), 0);
+	lv_obj_set_style_bg_opa(row, LV_OPA_10, 0);
+	lv_obj_set_style_border_color(row, lv_color_hex(0x00F0FF), 0);
+	lv_obj_set_style_border_opa(row, LV_OPA_50, 0);
+	lv_obj_set_style_border_width(row, 1, 0);
 		lv_obj_set_style_shadow_width(row, 0, 0);
 		lv_obj_set_style_pad_hor(row, 20, 0);
 		lv_obj_set_style_pad_ver(row, 0, 0);
-		lv_obj_set_style_pad_column(row, 12, 0);
+		lv_obj_set_style_pad_column(row, 16, 0);
 		lv_obj_set_scrollable(row, false);
 		lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
 		lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
@@ -947,7 +972,7 @@ static void build_timezone_panel(gui_config_t *cfg) {
 
 		lv_obj_t *offset_label = lv_label_create(row);
 		lv_label_set_text(offset_label, offset);
-		lv_obj_set_width(offset_label, 118);
+		lv_obj_set_width(offset_label, 140);
 		lv_obj_add_style(offset_label, &theme_style_text, 0);
 		lv_obj_set_style_text_font(offset_label, &font_ui_22, 0);
 
@@ -965,6 +990,65 @@ static void build_timezone_panel(gui_config_t *cfg) {
 		lv_obj_set_style_image_recolor_opa(tz_checks[i], LV_OPA_COVER, 0);
 		lv_obj_set_hidden(tz_checks[i], true);
 	}
+}
+
+static void timeset_cyber_draw_cb(lv_event_t *e) {
+	lv_obj_t *row = lv_event_get_target(e);
+	lv_layer_t *layer = lv_event_get_layer(e);
+	lv_area_t coords;
+	lv_obj_get_coords(row, &coords);
+
+	bool active = lv_obj_has_state(row, LV_STATE_PRESSED) || lv_obj_has_state(row, LV_STATE_FOCUSED);
+	lv_color_t col = active ? lv_color_hex(0xFCEE0A) : lv_color_hex(0x00F0FF);
+
+	int32_t inset_x = 5;
+	int32_t inset_y = 5;
+	int32_t x1 = coords.x1 + inset_x;
+	int32_t x2 = coords.x2 - inset_x;
+	int32_t y1 = coords.y1 + inset_y;
+	int32_t y2 = coords.y2 - inset_y;
+	int32_t h = y2 - y1;
+	int32_t skew = (h * 32) / 100;
+	if (skew > 22) skew = 22;
+
+	lv_point_precise_t tl = { x1,        y1 };
+	lv_point_precise_t tr = { x2 - skew, y1 };
+	lv_point_precise_t br = { x2,        y2 };
+	lv_point_precise_t bl = { x1 + skew, y2 };
+
+	lv_draw_triangle_dsc_t tri;
+	lv_draw_triangle_dsc_init(&tri);
+	tri.color = col;
+	tri.opa = LV_OPA_30;
+
+	tri.p[0] = tl; tri.p[1] = tr; tri.p[2] = br;
+	lv_draw_triangle(layer, &tri);
+	tri.p[0] = tl; tri.p[1] = br; tri.p[2] = bl;
+	lv_draw_triangle(layer, &tri);
+
+	lv_draw_line_dsc_t line;
+	lv_draw_line_dsc_init(&line);
+	line.color = col;
+	line.opa = LV_OPA_80;
+	line.width = 2;
+
+	line.p1 = tl; line.p2 = tr; lv_draw_line(layer, &line);
+	line.p1 = tr; line.p2 = br; lv_draw_line(layer, &line);
+	line.p1 = br; line.p2 = bl; lv_draw_line(layer, &line);
+	line.p1 = bl; line.p2 = tl; lv_draw_line(layer, &line);
+}
+
+static void timeset_cyber_style_cb(lv_event_t *e) {
+	lv_obj_t *row = lv_event_get_target(e);
+	bool active = lv_obj_has_state(row, LV_STATE_PRESSED) || lv_obj_has_state(row, LV_STATE_FOCUSED);
+	lv_color_t fg = active ? lv_color_hex(0x00F0FF) : lv_color_hex(0xFCEE0A);
+	for (uint32_t i = 0; i < lv_obj_get_child_count(row); i++) {
+		lv_obj_t *c = lv_obj_get_child(row, (int32_t)i);
+		if (lv_obj_check_type(c, &lv_label_class)) {
+			lv_obj_set_style_text_color(c, fg, 0);
+		}
+	}
+	lv_obj_invalidate(row);
 }
 
 void timeset_init(gui_config_t *cfg) {
@@ -987,6 +1071,8 @@ void timeset_init(gui_config_t *cfg) {
 	lv_obj_set_size(panel, cfg->screen_width, cfg->screen_height);
 	lv_obj_align(panel, LV_ALIGN_TOP_LEFT, 0, 0);
 	lv_obj_add_style(panel, &theme_style_screen, 0);
+	lv_obj_set_style_bg_image_src(panel, &background_bg, 0);
+	lv_obj_set_style_bg_image_opa(panel, LV_OPA_COVER, 0);
 	lv_obj_set_style_border_width(panel, 0, 0);
 	lv_obj_set_style_radius(panel, 0, 0);
 	// No horizontal padding on the panel: the scrolling content has to reach the
@@ -1000,12 +1086,12 @@ void timeset_init(gui_config_t *cfg) {
 
 	lv_obj_set_flex_flow(panel, LV_FLEX_FLOW_COLUMN);
 	lv_obj_set_flex_align(panel, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-	lv_obj_set_style_pad_gap(panel, 0, 0);
+	lv_obj_set_style_pad_gap(panel, 30, 0);
 
 	// The status bar's height goes above the header row, so the chevron falls
 	// exactly where it does on every other page (padding + bar height), and the
 	// title follows it.
-	lv_obj_set_style_pad_top(panel, cfg->padding + cfg->top_bar_height, 0);
+	lv_obj_set_style_pad_top(panel, cfg->top_bar_height + 4, 0);
 
 	// The chevron and the title on a real row inside the column, not pinned
 	// above it: a pinned header stays put while a centred column grows, and a
@@ -1021,7 +1107,7 @@ void timeset_init(gui_config_t *cfg) {
 	lv_obj_set_scrollable(header_row, false);
 	lv_obj_set_clickable(header_row, false);
 	lv_obj_set_flex_flow(header_row, LV_FLEX_FLOW_ROW);
-	lv_obj_set_flex_align(header_row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+	lv_obj_set_flex_align(header_row, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
 
 	// The chevron comes first in the row, so the title places itself beside it
 	// -- and when it disappears (first boot) it frees the space instead of
@@ -1038,12 +1124,17 @@ void timeset_init(gui_config_t *cfg) {
 	lv_obj_t *cancel_icon = lv_image_create(cancel_btn);
 	lv_image_set_src(cancel_icon, &icon_chevron_left);
 	lv_obj_add_style(cancel_icon, &theme_style_icon, 0);
+	lv_obj_set_style_image_recolor(cancel_icon, lv_color_hex(0xFF003C), 0);
+	lv_obj_set_style_image_recolor_opa(cancel_icon, LV_OPA_COVER, 0);
 	lv_obj_center(cancel_icon);
 
 	title_label = lv_label_create(header_row);
-	lv_label_set_text(title_label, tr("date_and_time"));
+	lv_label_set_text(title_label, "Date and time");
 	lv_obj_add_style(title_label, &theme_style_text, 0);
 	lv_obj_set_style_text_font(title_label, &font_ui_32, 0);
+	lv_obj_set_style_text_color(title_label, lv_color_hex(0xFF003C), 0);
+	lv_obj_set_style_text_align(title_label, LV_TEXT_ALIGN_CENTER, 0);
+	lv_obj_set_style_pad_top(title_label, 8, 0);
 
 	// Everything else goes in a container that takes what is left and centres
 	// it: the cards sit in the middle of the space below the header, not in the
@@ -1055,12 +1146,12 @@ void timeset_init(gui_config_t *cfg) {
 	lv_obj_set_style_bg_opa(content, LV_OPA_TRANSP, 0);
 	lv_obj_set_style_border_width(content, 0, 0);
 	lv_obj_set_style_pad_all(content, 0, 0);
-	lv_obj_set_style_pad_hor(content, cfg->padding, 0);
+	lv_obj_set_style_pad_hor(content, 34, 0);
 	// The same gap between title and content as every other page: on settingsrow
 	// pages the content starts one padding below the header row (see
 	// settingsrow_content_top).
-	lv_obj_set_style_pad_top(content, cfg->padding, 0);
-	lv_obj_set_style_pad_gap(content, 18, 0);
+	lv_obj_set_style_pad_top(content, 8, 0);
+	lv_obj_set_style_pad_gap(content, 12, 0);
 	lv_obj_set_clickable(content, false);
 	lv_obj_set_flex_flow(content, LV_FLEX_FLOW_COLUMN);
 
@@ -1074,7 +1165,7 @@ void timeset_init(gui_config_t *cfg) {
 	lv_obj_set_scrollable(content, true);
 	lv_obj_set_scroll_dir(content, LV_DIR_VER);
 	lv_obj_set_scrollbar_mode(content, LV_SCROLLBAR_MODE_AUTO);
-	lv_obj_set_style_pad_bottom(content, 12, 0);
+	lv_obj_set_style_pad_bottom(content, 48, 0);
 	lv_obj_set_flex_align(content, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
 
 	// Manual or automatic, first: it decides whether the cards below are the
@@ -1089,6 +1180,7 @@ void timeset_init(gui_config_t *cfg) {
 	lv_obj_set_style_text_align(auto_status, LV_TEXT_ALIGN_CENTER, 0);
 	lv_obj_add_style(auto_status, &theme_style_text_dim, 0);
 	lv_obj_set_style_text_font(auto_status, &font_ui_20, 0);
+	lv_obj_set_style_text_color(auto_status, lv_color_hex(0x00F0FF), 0);
 	lv_label_set_text(auto_status, "");
 	lv_obj_set_hidden(auto_status, true);
 
@@ -1108,6 +1200,7 @@ void timeset_init(gui_config_t *cfg) {
 	lv_label_set_text(colon, ":");
 	lv_obj_add_style(colon, &theme_style_text_dim, 0);
 	lv_obj_set_style_text_font(colon, &font_ui_32, 0);
+	lv_obj_set_style_text_color(colon, lv_color_hex(0xFF003C), 0);
 
 	roller_minute = make_roller(time_card, minutes_options, 118);
 
@@ -1124,8 +1217,12 @@ void timeset_init(gui_config_t *cfg) {
 	lv_obj_set_size(tz_card, lv_pct(100), LV_SIZE_CONTENT);
 	lv_obj_add_style(tz_card, &theme_style_card, 0);
 	lv_obj_add_style(tz_card, &theme_style_card_pressed, LV_STATE_PRESSED);
-	lv_obj_set_style_radius(tz_card, 12, 0);
-	lv_obj_set_style_border_width(tz_card, 0, 0);
+	lv_obj_set_style_radius(tz_card, 2, 0);
+	lv_obj_set_style_bg_color(tz_card, lv_color_hex(0x00F0FF), 0);
+	lv_obj_set_style_bg_opa(tz_card, LV_OPA_10, 0);
+	lv_obj_set_style_border_color(tz_card, lv_color_hex(0x00F0FF), 0);
+	lv_obj_set_style_border_opa(tz_card, LV_OPA_50, 0);
+	lv_obj_set_style_border_width(tz_card, 1, 0);
 	lv_obj_set_style_shadow_width(tz_card, 0, 0);
 	lv_obj_set_style_pad_hor(tz_card, 20, 0);
 	lv_obj_set_style_pad_ver(tz_card, 16, 0);
@@ -1142,6 +1239,7 @@ void timeset_init(gui_config_t *cfg) {
 	tz_value = lv_label_create(tz_card);
 	lv_obj_add_style(tz_value, &theme_style_text_dim, 0);
 	lv_obj_set_style_text_font(tz_value, &font_ui_20, 0);
+	lv_obj_set_style_text_color(tz_value, lv_color_hex(0xFF003C), 0);
 	lv_label_set_text(tz_value, "");
 
 	// Daylight saving, two pills below the zone.
@@ -1154,10 +1252,14 @@ void timeset_init(gui_config_t *cfg) {
 	dst_card = lv_obj_create(content);
 	lv_obj_set_size(dst_card, lv_pct(100), LV_SIZE_CONTENT);
 	lv_obj_add_style(dst_card, &theme_style_card, 0);
-	lv_obj_set_style_radius(dst_card, 12, 0);
-	lv_obj_set_style_border_width(dst_card, 0, 0);
+	lv_obj_set_style_radius(dst_card, 2, 0);
+	lv_obj_set_style_bg_color(dst_card, lv_color_hex(0x00F0FF), 0);
+	lv_obj_set_style_bg_opa(dst_card, LV_OPA_10, 0);
+	lv_obj_set_style_border_color(dst_card, lv_color_hex(0x00F0FF), 0);
+	lv_obj_set_style_border_opa(dst_card, LV_OPA_50, 0);
+	lv_obj_set_style_border_width(dst_card, 1, 0);
 	lv_obj_set_style_shadow_width(dst_card, 0, 0);
-	lv_obj_set_style_pad_hor(dst_card, 20, 0);
+	lv_obj_set_style_pad_hor(dst_card, 12, 0);
 	lv_obj_set_style_pad_ver(dst_card, 14, 0);
 	lv_obj_set_style_pad_gap(dst_card, 10, 0);
 	lv_obj_set_scrollable(dst_card, false);
@@ -1166,17 +1268,17 @@ void timeset_init(gui_config_t *cfg) {
 
 	for (int i = 0; i < 2; i++) {
 		lv_obj_t *pill = lv_btn_create(dst_card);
-		lv_obj_set_size(pill, LV_SIZE_CONTENT, 52);
+		lv_obj_set_size(pill, 0, 52);
 		lv_obj_set_flex_grow(pill, 1);
-		lv_obj_set_style_pad_hor(pill, 14, 0);
-		lv_obj_set_style_radius(pill, LV_RADIUS_CIRCLE, 0);
+		lv_obj_set_style_pad_hor(pill, 8, 0);
+		lv_obj_set_style_radius(pill, 2, 0);
 		lv_obj_set_style_shadow_width(pill, 0, 0);
 		lv_obj_set_style_border_width(pill, 0, 0);
 		lv_obj_add_event_cb(pill, dst_pick_cb, LV_EVENT_CLICKED, (void *)(intptr_t)i);
 
 		lv_obj_t *label = lv_label_create(pill);
 		lv_label_set_text(label, tr(i == 0 ? "timeset_standard_time" : "timeset_daylight_saving"));
-		lv_obj_set_style_text_font(label, &font_ui_20, 0);
+		lv_obj_set_style_text_font(label, &font_ui_18, 0);
 		lv_obj_center(label);
 		dst_pills[i] = pill;
 	}
@@ -1193,13 +1295,25 @@ void timeset_init(gui_config_t *cfg) {
 	lv_obj_set_style_pad_hor(h24_card, 20, 0);
 	lv_obj_set_style_pad_ver(h24_card, 16, 0);
 	lv_obj_set_scrollable(h24_card, false);
+	lv_obj_set_style_bg_opa(h24_card, LV_OPA_TRANSP, 0);
+	lv_obj_set_style_border_width(h24_card, 0, 0);
+	lv_obj_set_style_radius(h24_card, 0, 0);
+	lv_obj_set_style_pad_left(h24_card, 28, 0);
+	lv_obj_set_style_pad_right(h24_card, 28, 0);
 	lv_obj_set_flex_flow(h24_card, LV_FLEX_FLOW_ROW);
 	lv_obj_set_flex_align(h24_card, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+	lv_obj_add_event_cb(h24_card, timeset_cyber_draw_cb, LV_EVENT_DRAW_MAIN, NULL);
+	lv_obj_add_event_cb(h24_card, timeset_cyber_style_cb, LV_EVENT_PRESSED, NULL);
+	lv_obj_add_event_cb(h24_card, timeset_cyber_style_cb, LV_EVENT_RELEASED, NULL);
+	lv_obj_add_event_cb(h24_card, timeset_cyber_style_cb, LV_EVENT_PRESS_LOST, NULL);
+	lv_obj_add_event_cb(h24_card, timeset_cyber_style_cb, LV_EVENT_FOCUSED, NULL);
+	lv_obj_add_event_cb(h24_card, timeset_cyber_style_cb, LV_EVENT_DEFOCUSED, NULL);
 
 	lv_obj_t *h24_label = lv_label_create(h24_card);
 	lv_label_set_text(h24_label, tr("timeset_24_hour_clock"));
 	lv_obj_add_style(h24_label, &theme_style_text, 0);
-	lv_obj_set_style_text_font(h24_label, &font_ui_24, 0);
+	lv_obj_set_style_text_font(h24_label, &font_ui_18, 0);
+	lv_obj_set_style_text_color(h24_label, lv_color_hex(0xFCEE0A), 0);
 
 	h24_switch = settingsrow_switch(h24_card, h24_toggle_cb);
 	if (clock_use_24h()) {
@@ -1211,8 +1325,23 @@ void timeset_init(gui_config_t *cfg) {
 	lv_obj_set_size(confirm, 230, 64);
 	lv_obj_add_style(confirm, &theme_style_card, 0);
 	lv_obj_add_style(confirm, &theme_style_card_pressed, LV_STATE_PRESSED);
-	lv_obj_set_style_bg_color(confirm, theme()->accent, 0);
-	lv_obj_set_style_radius(confirm, LV_RADIUS_CIRCLE, 0); // Adwaita pill button
+	lv_obj_set_style_radius(confirm, 2, 0);
+	lv_obj_set_style_bg_color(confirm, lv_color_hex(0x00F0FF), 0);
+	lv_obj_set_style_bg_opa(confirm, LV_OPA_20, 0);
+	lv_obj_set_style_border_color(confirm, lv_color_hex(0x00F0FF), 0);
+	lv_obj_set_style_border_opa(confirm, LV_OPA_80, 0);
+	lv_obj_set_style_border_width(confirm, 2, 0);
+	lv_obj_set_style_text_color(confirm, lv_color_hex(0x00F0FF), 0);
+	lv_obj_set_style_bg_color(confirm, lv_color_hex(0xFCEE0A), LV_STATE_FOCUSED);
+	lv_obj_set_style_bg_opa(confirm, LV_OPA_20, LV_STATE_FOCUSED);
+	lv_obj_set_style_border_color(confirm, lv_color_hex(0xFCEE0A), LV_STATE_FOCUSED);
+	lv_obj_set_style_border_opa(confirm, LV_OPA_COVER, LV_STATE_FOCUSED);
+	lv_obj_set_style_text_color(confirm, lv_color_hex(0xFCEE0A), LV_STATE_FOCUSED);
+	lv_obj_set_style_bg_color(confirm, lv_color_hex(0xFCEE0A), LV_STATE_PRESSED);
+	lv_obj_set_style_bg_opa(confirm, LV_OPA_30, LV_STATE_PRESSED);
+	lv_obj_set_style_border_color(confirm, lv_color_hex(0xFCEE0A), LV_STATE_PRESSED);
+	lv_obj_set_style_border_opa(confirm, LV_OPA_COVER, LV_STATE_PRESSED);
+	lv_obj_set_style_text_color(confirm, lv_color_hex(0xFCEE0A), LV_STATE_PRESSED);
 	lv_obj_set_style_shadow_width(confirm, 0, 0);
 	lv_obj_add_event_cb(confirm, confirm_cb, LV_EVENT_CLICKED, NULL);
 

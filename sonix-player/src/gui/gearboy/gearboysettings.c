@@ -38,18 +38,26 @@ static void refresh_pills(void) {
 			continue;
 		}
 		bool on = i == pal;
-		lv_obj_set_style_bg_color(palette_pills[i], on ? theme()->accent : theme()->surface_pressed, 0);
+		lv_obj_set_style_bg_color(palette_pills[i], on ? lv_color_hex(0xFCEE0A) : lv_color_hex(0x00F0FF), 0);
+		lv_obj_set_style_bg_opa(palette_pills[i], on ? LV_OPA_20 : LV_OPA_10, 0);
+		lv_obj_set_style_border_color(palette_pills[i], on ? lv_color_hex(0xFCEE0A) : lv_color_hex(0x00F0FF), 0);
+		lv_obj_set_style_border_opa(palette_pills[i], on ? LV_OPA_COVER : LV_OPA_50, 0);
+		lv_obj_set_style_border_width(palette_pills[i], on ? 2 : 1, 0);
 		lv_obj_set_style_text_color(lv_obj_get_child(palette_pills[i], 0),
-									on ? lv_color_white() : theme()->text_primary, 0);
+					on ? lv_color_hex(0xFCEE0A) : lv_color_hex(0x00F0FF), 0);
 	}
 	for (int i = 0; i < 4; i++) {
 		if (!shader_pills[i]) {
 			continue;
 		}
 		bool on = i == sh;
-		lv_obj_set_style_bg_color(shader_pills[i], on ? theme()->accent : theme()->surface_pressed, 0);
+		lv_obj_set_style_bg_color(shader_pills[i], on ? lv_color_hex(0xFCEE0A) : lv_color_hex(0x00F0FF), 0);
+		lv_obj_set_style_bg_opa(shader_pills[i], on ? LV_OPA_20 : LV_OPA_10, 0);
+		lv_obj_set_style_border_color(shader_pills[i], on ? lv_color_hex(0xFCEE0A) : lv_color_hex(0x00F0FF), 0);
+		lv_obj_set_style_border_opa(shader_pills[i], on ? LV_OPA_COVER : LV_OPA_50, 0);
+		lv_obj_set_style_border_width(shader_pills[i], on ? 2 : 1, 0);
 		lv_obj_set_style_text_color(lv_obj_get_child(shader_pills[i], 0),
-									on ? lv_color_white() : theme()->text_primary, 0);
+					on ? lv_color_hex(0xFCEE0A) : lv_color_hex(0x00F0FF), 0);
 	}
 }
 
@@ -85,9 +93,9 @@ static lv_obj_t *make_pill(lv_obj_t *parent, const char *text, lv_event_cb_t cb,
 	lv_obj_t *btn = lv_btn_create(parent);
 	lv_obj_set_size(btn, LV_SIZE_CONTENT, 60);
 	lv_obj_set_style_pad_hor(btn, 18, 0);
-	lv_obj_set_style_radius(btn, LV_RADIUS_CIRCLE, 0); // the Adwaita pill
+	lv_obj_set_style_radius(btn, 2, 0);
 	lv_obj_set_style_shadow_width(btn, 0, 0);
-	lv_obj_set_style_border_width(btn, 0, 0);
+	lv_obj_set_style_border_width(btn, 1, 0);
 	lv_obj_add_event_cb(btn, cb, LV_EVENT_CLICKED, (void *)(intptr_t)value);
 
 	lv_obj_t *label = lv_label_create(btn);
@@ -103,8 +111,7 @@ static lv_obj_t *make_pill_card(lv_obj_t *parent, const char *title_tag) {
 	lv_obj_set_width(card, lv_pct(100));
 	lv_obj_set_height(card, LV_SIZE_CONTENT);
 	lv_obj_add_style(card, &theme_style_card, 0);
-	lv_obj_set_style_radius(card, 12, 0);
-	lv_obj_set_style_border_width(card, 0, 0);
+	lv_obj_set_style_radius(card, 2, 0);
 	lv_obj_set_style_shadow_width(card, 0, 0);
 	lv_obj_set_style_pad_all(card, 16, 0);
 	lv_obj_set_style_pad_row(card, 12, 0);

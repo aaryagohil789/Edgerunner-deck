@@ -196,13 +196,13 @@ static void refresh(void) {
 		// The same line every network-backed page uses, in the normal text
 		// colour: it is an instruction, not a footnote.
 		lv_label_set_text(status_label, tr("enable_wi_fi_first"));
-		lv_obj_set_style_text_color(status_label, theme()->text_primary, 0);
+		lv_obj_set_style_text_color(status_label, lv_color_hex(0xFF003C), 0);
 		lv_obj_add_state(toggle, LV_STATE_DISABLED);
 		hide_receiver();
 		show(wifi_row);
 		return;
 	}
-	lv_obj_remove_local_style_prop(status_label, LV_STYLE_TEXT_COLOR, 0);
+// keep status_label red across states
 
 	lv_obj_remove_state(toggle, LV_STATE_DISABLED);
 	hide(wifi_row);
@@ -361,7 +361,9 @@ void dlna_page_init(gui_config_t *cfg) {
 	glyph = lv_image_create(container);
 	lv_image_set_src(glyph, &icon_dlna_page);
 	lv_obj_add_style(glyph, &theme_style_icon, 0);
-	lv_obj_set_style_image_opa(glyph, LV_OPA_40, 0);
+	lv_obj_set_style_image_recolor(glyph, lv_color_hex(0x00F0FF), 0);
+	lv_obj_set_style_image_recolor_opa(glyph, LV_OPA_COVER, 0);
+	lv_obj_set_style_image_opa(glyph, LV_OPA_COVER, 0);
 	lv_obj_set_style_margin_top(glyph, 40, 0);
 	lv_obj_set_style_margin_bottom(glyph, 28, 0);
 	lv_obj_set_style_align(glyph, LV_ALIGN_CENTER, 0);
@@ -392,6 +394,7 @@ void dlna_page_init(gui_config_t *cfg) {
 	lv_obj_set_width(status_label, lv_pct(100));
 	lv_label_set_long_mode(status_label, LV_LABEL_LONG_WRAP);
 	lv_obj_add_style(status_label, &theme_style_text_dim, 0);
+	lv_obj_set_style_text_color(status_label, lv_color_hex(0xFF003C), 0);
 	lv_obj_set_style_text_font(status_label, &font_ui_20, 0);
 	lv_obj_set_style_text_align(status_label, LV_TEXT_ALIGN_CENTER, 0);
 	lv_obj_set_style_pad_hor(status_label, 4, 0);

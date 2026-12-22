@@ -185,7 +185,7 @@ static void draw_cb(lv_event_t *e) {
 	float top = (float)area.y1 + (h - H) / 2.0f;
 
 	const theme_palette_t *t = theme();
-	lv_color_t body = lv_color_mix(t->accent, t->surface, 96);
+	lv_color_t body = lv_color_mix(lv_color_hex(0xFCEE0A), t->surface, 96);
 	lv_color_t face = t->screen_bg;
 	lv_color_t arm = t->text_primary;
 
@@ -215,7 +215,7 @@ static void draw_cb(lv_event_t *e) {
 	float at = length * (0.40f + 0.46f * slow);
 	float half = H * 0.035f;
 	float wx = px + dx * at, wy = py + dy * at;
-	line(layer, wx - dx * half, wy - dy * half, wx + dx * half, wy + dy * half, H * 0.085f, t->accent, LV_OPA_COVER);
+	line(layer, wx - dx * half, wy - dy * half, wx + dx * half, wy + dy * half, H * 0.085f, lv_color_hex(0xFCEE0A), LV_OPA_COVER);
 
 	circle(layer, px, py, H * 0.032f, arm);
 	circle(layer, px, py, H * 0.012f, face);
@@ -438,7 +438,7 @@ static void refresh_theme(void) {
 		lv_obj_set_style_bg_color(pill_btns[i], t->surface_pressed, 0);
 		lv_obj_set_style_text_color(pill_labels[i], t->text_primary, 0);
 	}
-	lv_obj_set_style_bg_color(play_btn, t->accent, 0);
+	lv_obj_set_style_bg_color(play_btn, lv_color_hex(0xFCEE0A), 0);
 	theme_apply_slider_knob(slider);
 	paint_dots();
 	lv_obj_invalidate(drawing);
@@ -551,12 +551,18 @@ void metronomepage_init(gui_config_t *cfg) {
 	lv_obj_set_height(slider, 8);
 	lv_obj_set_style_margin_top(slider, 22, 0);
 	lv_slider_set_range(slider, METRONOME_BPM_MIN, METRONOME_BPM_MAX);
-	lv_obj_add_style(slider, &theme_style_slider_track, LV_PART_MAIN);
-	lv_obj_set_style_radius(slider, LV_RADIUS_CIRCLE, LV_PART_INDICATOR);
-	lv_obj_add_style(slider, &theme_style_accent_bg, LV_PART_INDICATOR);
-	lv_obj_set_style_radius(slider, LV_RADIUS_CIRCLE, LV_PART_KNOB);
-	lv_obj_set_style_bg_color(slider, lv_color_white(), LV_PART_KNOB);
-	lv_obj_set_style_pad_all(slider, 8, LV_PART_KNOB);
+	lv_obj_set_style_radius(slider, 1, LV_PART_MAIN);
+	lv_obj_set_style_bg_color(slider, lv_color_hex(0x00F0FF), LV_PART_MAIN);
+	lv_obj_set_style_bg_opa(slider, LV_OPA_20, LV_PART_MAIN);
+	lv_obj_set_style_radius(slider, 1, LV_PART_INDICATOR);
+	lv_obj_set_style_bg_color(slider, lv_color_hex(0x00F0FF), LV_PART_INDICATOR);
+	lv_obj_set_style_bg_opa(slider, LV_OPA_COVER, LV_PART_INDICATOR);
+	lv_obj_set_style_radius(slider, 2, LV_PART_KNOB);
+	lv_obj_set_style_bg_color(slider, lv_color_hex(0x00F0FF), LV_PART_KNOB);
+	lv_obj_set_style_bg_opa(slider, LV_OPA_COVER, LV_PART_KNOB);
+	lv_obj_set_style_border_color(slider, lv_color_hex(0xFCEE0A), LV_PART_KNOB);
+	lv_obj_set_style_border_width(slider, 2, LV_PART_KNOB);
+	lv_obj_set_style_pad_all(slider, 4, LV_PART_KNOB);
 	lv_obj_set_style_shadow_width(slider, 8, LV_PART_KNOB);
 	lv_obj_set_style_shadow_opa(slider, LV_OPA_30, LV_PART_KNOB);
 	lv_obj_set_style_shadow_color(slider, lv_color_black(), LV_PART_KNOB);

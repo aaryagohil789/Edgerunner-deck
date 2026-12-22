@@ -85,11 +85,17 @@ static void refresh_buttons(void) {
 	lv_obj_t *on = dark ? btn_dark : btn_light;
 	lv_obj_t *off = dark ? btn_light : btn_dark;
 
-	lv_obj_set_style_bg_color(on, theme()->accent, 0);
-	lv_obj_set_style_text_color(lv_obj_get_child(on, 0), lv_color_white(), 0);
+	lv_obj_set_style_bg_color(on, lv_color_hex(0xFCEE0A), 0);
+	lv_obj_set_style_border_width(on, 1, 0);
+	lv_obj_set_style_border_color(on, lv_color_hex(0xFCEE0A), 0);
+	lv_obj_set_style_border_opa(on, LV_OPA_COVER, 0);
+	lv_obj_set_style_text_color(lv_obj_get_child(on, 0), lv_color_hex(0x000000), 0);
 
-	lv_obj_set_style_bg_color(off, theme()->surface_pressed, 0);
-	lv_obj_set_style_text_color(lv_obj_get_child(off, 0), theme()->text_primary, 0);
+	lv_obj_set_style_bg_color(off, lv_color_hex(0x0A0E14), 0);
+	lv_obj_set_style_border_width(off, 1, 0);
+	lv_obj_set_style_border_color(off, lv_color_hex(0x00F0FF), 0);
+	lv_obj_set_style_border_opa(off, LV_OPA_60, 0);
+	lv_obj_set_style_text_color(lv_obj_get_child(off, 0), lv_color_hex(0x00F0FF), 0);
 }
 
 // The active circle wears a ring in the text colour; the rest sit flat.
@@ -118,7 +124,7 @@ static void accent_pick_cb(lv_event_t *e) {
 
 static lv_obj_t *make_accent_circle(lv_obj_t *parent, int index) {
 	lv_obj_t *btn = lv_btn_create(parent);
-	lv_obj_set_size(btn, 48, 48);
+	lv_obj_set_size(btn, 40, 40);
 	lv_obj_set_style_radius(btn, LV_RADIUS_CIRCLE, 0);
 	lv_obj_set_style_shadow_width(btn, 0, 0);
 	lv_obj_set_style_bg_color(btn, theme_accent_preset(index), 0);
@@ -134,13 +140,7 @@ static void refresh_clock_buttons(void) {
 		if (!btn_clock[i]) {
 			continue;
 		}
-		if (i == active) {
-			lv_obj_set_style_bg_color(btn_clock[i], theme()->accent, 0);
-			lv_obj_set_style_text_color(lv_obj_get_child(btn_clock[i], 0), lv_color_white(), 0);
-		} else {
-			lv_obj_set_style_bg_color(btn_clock[i], theme()->surface_pressed, 0);
-			lv_obj_set_style_text_color(lv_obj_get_child(btn_clock[i], 0), theme()->text_primary, 0);
-		}
+		settingsrow_pill_active(btn_clock[i], i == active);
 	}
 }
 
@@ -290,7 +290,7 @@ void appearance_init(gui_config_t *cfg) {
 	lv_obj_set_style_bg_opa(accent_row, 0, 0);
 	lv_obj_set_style_border_width(accent_row, 0, 0);
 	lv_obj_set_style_pad_all(accent_row, 0, 0);
-	lv_obj_set_style_pad_gap(accent_row, 14, 0);
+	lv_obj_set_style_pad_gap(accent_row, 4, 0);
 	lv_obj_set_scrollable(accent_row, false);
 	lv_obj_set_flex_flow(accent_row, LV_FLEX_FLOW_ROW);
 	lv_obj_set_flex_align(accent_row, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
@@ -298,6 +298,7 @@ void appearance_init(gui_config_t *cfg) {
 	for (int i = 0; i < THEME_ACCENT_COUNT; i++) {
 		btn_accent[i] = make_accent_circle(accent_row, i);
 	}
+	lv_obj_set_hidden(accent_card, true);
 
 	// Straight under the accent, because it is what the tint is made from: the
 	// same hue carried across the backgrounds, the cards and the status bar.
@@ -305,13 +306,18 @@ void appearance_init(gui_config_t *cfg) {
 	if (theme_dynamic_tint()) {
 		lv_obj_add_state(tint_toggle, LV_STATE_CHECKED);
 	}
+	lv_obj_t *tint_row = lv_obj_get_parent(tint_toggle);
+	if (tint_row) {
+		lv_obj_set_hidden(tint_row, true);
+	}
 
 	lv_obj_t *tint_note = lv_label_create(container);
 	lv_label_set_long_mode(tint_note, LV_LABEL_LONG_WRAP);
 	lv_obj_set_width(tint_note, lv_pct(100));
 	lv_obj_add_style(tint_note, &theme_style_text_dim, 0);
 	lv_obj_set_style_text_font(tint_note, &font_ui_22, 0);
-	lv_label_set_text(tint_note, tr("appearance_dynamic_tint_note"));
+	lv_obj_set_style_text_color(tint_note, lv_color_hex(0xFF003C), 0);
+	lv_label_set_text(tint_note, "> CHROMA_SYNC: UI accent adapts to active track artwork.");
 
 	// The picture shown while the player boots, which follows the theme and
 	// the accent unless one of the user's own is chosen.
@@ -344,7 +350,8 @@ void appearance_init(gui_config_t *cfg) {
 	lv_obj_set_width(statusbar_note, lv_pct(100));
 	lv_obj_add_style(statusbar_note, &theme_style_text_dim, 0);
 	lv_obj_set_style_text_font(statusbar_note, &font_ui_22, 0);
-	lv_label_set_text(statusbar_note, tr("appearance_statusbar_always_note"));
+	lv_obj_set_style_text_color(statusbar_note, lv_color_hex(0xFF003C), 0);
+	lv_label_set_text(statusbar_note, "> HUD_LOCK: Keep status bar pinned across every screen, Now Playing included.");
 
 	// Rounds off the four corners of the screen, over every page and overlay.
 	settingsrow_toggle(container, "appearance_rounded_corners", &rounded_corners_toggle, rounded_corners_cb);

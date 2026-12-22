@@ -146,7 +146,7 @@ static lv_obj_t *corner_button(lv_obj_t *screen, gui_config_t *cfg, int slot, co
 	lv_obj_set_style_border_width(button, 0, 0);
 	lv_obj_set_style_shadow_width(button, 0, 0);
 	lv_obj_set_style_pad_all(button, 0, 0);
-	lv_obj_align(button, LV_ALIGN_TOP_RIGHT, -cfg->padding - slot * (56 + 6), cfg->padding + cfg->top_bar_height);
+	lv_obj_align(button, LV_ALIGN_TOP_RIGHT, -38 - slot * (56 + 6), 60);
 	if (cb) {
 		lv_obj_add_event_cb(button, cb, LV_EVENT_CLICKED, NULL);
 	}
@@ -154,6 +154,8 @@ static lv_obj_t *corner_button(lv_obj_t *screen, gui_config_t *cfg, int slot, co
 	lv_obj_t *icon = lv_image_create(button);
 	lv_image_set_src(icon, glyph);
 	lv_obj_add_style(icon, &theme_style_icon, 0);
+	lv_obj_set_style_image_recolor(icon, lv_color_hex(0xFF003C), 0);
+	lv_obj_set_style_image_recolor_opa(icon, LV_OPA_COVER, 0);
 	lv_obj_center(icon);
 	return button;
 }
@@ -753,8 +755,7 @@ static void build_books_page(gui_config_t *cfg) {
 		lv_obj_set_x(row->button, 0);
 		lv_obj_add_style(row->button, &theme_style_card, 0);
 		lv_obj_add_style(row->button, &theme_style_card_pressed, LV_STATE_PRESSED);
-		lv_obj_set_style_radius(row->button, ROW_RADIUS, 0);
-		lv_obj_set_style_border_width(row->button, 0, 0);
+		lv_obj_set_style_radius(row->button, 2, 0);
 		lv_obj_set_style_shadow_width(row->button, 0, 0);
 		lv_obj_set_style_pad_all(row->button, ROW_PAD, 0);
 		lv_obj_set_style_pad_column(row->button, ROW_PAD, 0);
@@ -977,8 +978,7 @@ static void build_names_page(gui_config_t *cfg) {
 		lv_obj_set_size(row->button, width, NAME_ROW_HEIGHT);
 		lv_obj_add_style(row->button, &theme_style_card, 0);
 		lv_obj_add_style(row->button, &theme_style_card_pressed, LV_STATE_PRESSED);
-		lv_obj_set_style_radius(row->button, ROW_RADIUS, 0);
-		lv_obj_set_style_border_width(row->button, 0, 0);
+		lv_obj_set_style_radius(row->button, 2, 0);
 		lv_obj_set_style_shadow_width(row->button, 0, 0);
 		lv_obj_set_style_pad_hor(row->button, 20, 0);
 		lv_obj_set_style_pad_column(row->button, 12, 0);
@@ -1100,6 +1100,7 @@ static void option_note(lv_obj_t *parent, const char *text) {
 	lv_obj_set_width(note, lv_pct(100));
 	lv_obj_add_style(note, &theme_style_text_dim, 0);
 	lv_obj_set_style_text_font(note, &font_ui_22, 0);
+	lv_obj_set_style_text_color(note, lv_color_hex(0xFF003C), 0);
 	lv_label_set_text(note, tr(text));
 }
 
@@ -1140,8 +1141,12 @@ static void build_toggle_pills(lv_obj_t *parent, const char *title, lv_event_cb_
 	lv_obj_set_width(card, lv_pct(100));
 	lv_obj_set_height(card, LV_SIZE_CONTENT);
 	lv_obj_add_style(card, &theme_style_card, 0);
-	lv_obj_set_style_radius(card, 12, 0);
-	lv_obj_set_style_border_width(card, 0, 0);
+	lv_obj_set_style_radius(card, 2, 0);
+	lv_obj_set_style_bg_color(card, lv_color_hex(0x00F0FF), 0);
+	lv_obj_set_style_bg_opa(card, LV_OPA_10, 0);
+	lv_obj_set_style_border_color(card, lv_color_hex(0x00F0FF), 0);
+	lv_obj_set_style_border_opa(card, LV_OPA_50, 0);
+	lv_obj_set_style_border_width(card, 1, 0);
 	lv_obj_set_style_shadow_width(card, 0, 0);
 	lv_obj_set_style_pad_all(card, 20, 0);
 	lv_obj_set_style_pad_row(card, 18, 0);
@@ -1190,9 +1195,17 @@ static lv_obj_t *make_pill(lv_obj_t *parent, const char *text, int value, lv_eve
 	lv_obj_t *btn = lv_btn_create(parent);
 	lv_obj_set_size(btn, LV_SIZE_CONTENT, 56);
 	lv_obj_set_style_pad_hor(btn, 18, 0);
-	lv_obj_set_style_radius(btn, LV_RADIUS_CIRCLE, 0); // Adwaita pill button
+	lv_obj_set_style_radius(btn, 2, 0);
 	lv_obj_set_style_shadow_width(btn, 0, 0);
-	lv_obj_set_style_border_width(btn, 0, 0);
+	lv_obj_set_style_border_width(btn, 1, 0);
+	lv_obj_set_style_bg_color(btn, lv_color_hex(0xFCEE0A), LV_STATE_FOCUSED);
+	lv_obj_set_style_bg_opa(btn, LV_OPA_20, LV_STATE_FOCUSED);
+	lv_obj_set_style_border_color(btn, lv_color_hex(0xFCEE0A), LV_STATE_FOCUSED);
+	lv_obj_set_style_border_opa(btn, LV_OPA_COVER, LV_STATE_FOCUSED);
+	lv_obj_set_style_bg_color(btn, lv_color_hex(0xFCEE0A), LV_STATE_PRESSED);
+	lv_obj_set_style_bg_opa(btn, LV_OPA_30, LV_STATE_PRESSED);
+	lv_obj_set_style_border_color(btn, lv_color_hex(0xFCEE0A), LV_STATE_PRESSED);
+	lv_obj_set_style_border_opa(btn, LV_OPA_COVER, LV_STATE_PRESSED);
 	lv_obj_add_event_cb(btn, cb, LV_EVENT_CLICKED, (void *)(intptr_t)value);
 
 	lv_obj_t *label = lv_label_create(btn);
@@ -1349,8 +1362,13 @@ static void paint_choice(lv_obj_t *btn, bool on) {
 	if (!btn) {
 		return;
 	}
-	lv_obj_set_style_bg_color(btn, on ? theme()->accent : theme()->surface_pressed, 0);
-	lv_obj_set_style_text_color(lv_obj_get_child(btn, 0), on ? lv_color_black() : theme()->text_primary, 0);
+	lv_color_t color = on ? lv_color_hex(0xFCEE0A) : lv_color_hex(0x00F0FF);
+	lv_obj_set_style_bg_color(btn, color, 0);
+	lv_obj_set_style_bg_opa(btn, on ? LV_OPA_20 : LV_OPA_10, 0);
+	lv_obj_set_style_border_color(btn, color, 0);
+	lv_obj_set_style_border_opa(btn, on ? LV_OPA_COVER : LV_OPA_40, 0);
+	lv_obj_set_style_border_width(btn, on ? 2 : 1, 0);
+	lv_obj_set_style_text_color(lv_obj_get_child(btn, 0), color, 0);
 }
 
 static void refresh_control_buttons(void) {
@@ -1387,9 +1405,17 @@ static lv_obj_t *make_skip_choice(lv_obj_t *parent, const char *text, int second
 	// Three across the card instead of two, so tighter than the Appearance
 	// page's pair: enough that -60 does not fall off the right edge.
 	lv_obj_set_style_pad_hor(btn, 22, 0);
-	lv_obj_set_style_radius(btn, LV_RADIUS_CIRCLE, 0); // Adwaita pill button
+	lv_obj_set_style_radius(btn, 2, 0);
 	lv_obj_set_style_shadow_width(btn, 0, 0);
-	lv_obj_set_style_border_width(btn, 0, 0);
+	lv_obj_set_style_border_width(btn, 1, 0);
+	lv_obj_set_style_bg_color(btn, lv_color_hex(0xFCEE0A), LV_STATE_FOCUSED);
+	lv_obj_set_style_bg_opa(btn, LV_OPA_20, LV_STATE_FOCUSED);
+	lv_obj_set_style_border_color(btn, lv_color_hex(0xFCEE0A), LV_STATE_FOCUSED);
+	lv_obj_set_style_border_opa(btn, LV_OPA_COVER, LV_STATE_FOCUSED);
+	lv_obj_set_style_bg_color(btn, lv_color_hex(0xFCEE0A), LV_STATE_PRESSED);
+	lv_obj_set_style_bg_opa(btn, LV_OPA_30, LV_STATE_PRESSED);
+	lv_obj_set_style_border_color(btn, lv_color_hex(0xFCEE0A), LV_STATE_PRESSED);
+	lv_obj_set_style_border_opa(btn, LV_OPA_COVER, LV_STATE_PRESSED);
 	lv_obj_add_event_cb(btn, cb, LV_EVENT_CLICKED, (void *)(intptr_t)seconds);
 
 	lv_obj_t *label = lv_label_create(btn);
@@ -1407,8 +1433,7 @@ static lv_obj_t *make_control_card(lv_obj_t *parent, const char *title) {
 	lv_obj_set_width(card, lv_pct(100));
 	lv_obj_set_height(card, LV_SIZE_CONTENT);
 	lv_obj_add_style(card, &theme_style_card, 0);
-	lv_obj_set_style_radius(card, 12, 0);
-	lv_obj_set_style_border_width(card, 0, 0);
+	lv_obj_set_style_radius(card, 2, 0);
 	lv_obj_set_style_shadow_width(card, 0, 0);
 	lv_obj_set_style_pad_all(card, 20, 0);
 	lv_obj_set_style_pad_gap(card, 18, 0);

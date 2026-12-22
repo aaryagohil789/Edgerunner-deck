@@ -270,7 +270,8 @@ void powersettings_init(gui_config_t *cfg) {
 	lv_obj_set_width(standby_note, lv_pct(100));
 	lv_obj_add_style(standby_note, &theme_style_text_dim, 0);
 	lv_obj_set_style_text_font(standby_note, &font_ui_22, 0);
-	lv_label_set_text(standby_note, tr("power_standby_mem_note"));
+	lv_obj_set_style_text_color(standby_note, lv_color_hex(0xFF003C), 0);
+	lv_label_set_text(standby_note, "> SLEEP_MODE: Idle + dark screen triggers low-drain standby. Instant resume.");
 
 	// The R1 charges through its PMIC, which takes a lower target voltage and a
 	// lower current rather than a percentage: two switches there, the slider
@@ -283,7 +284,8 @@ void powersettings_init(gui_config_t *cfg) {
 		lv_obj_set_width(limit_note, lv_pct(100));
 		lv_obj_add_style(limit_note, &theme_style_text_dim, 0);
 		lv_obj_set_style_text_font(limit_note, &font_ui_22, 0);
-		lv_label_set_text(limit_note, tr("power_charge_limit_80_note"));
+		lv_obj_set_style_text_color(limit_note, lv_color_hex(0xFF003C), 0);
+		lv_label_set_text(limit_note, "> CAP_TOLERANCE: Limit is approximate; slight drift expected.");
 		settingsrow_toggle(container, "power_charge_500ma", &axp_current_switch, axp_current_toggled_cb);
 	} else {
 		settingsrow_slider(container, "power_charge_limit", CHARGE_LIMIT_COUNT, &charge_value, &charge_slider,
@@ -305,7 +307,8 @@ void powersettings_init(gui_config_t *cfg) {
 	lv_obj_set_width(key_lock_note, lv_pct(100));
 	lv_obj_add_style(key_lock_note, &theme_style_text_dim, 0);
 	lv_obj_set_style_text_font(key_lock_note, &font_ui_22, 0);
-	lv_label_set_text(key_lock_note, tr("power_lock_keys_screen_off_note"));
+	lv_obj_set_style_text_color(key_lock_note, lv_color_hex(0xFF003C), 0);
+	lv_label_set_text(key_lock_note, "> KEY_LOCK: Screen off, VOL- + PWR toggles lock. PWR & remote stay live.");
 
 	// Toggle and "after how long" on one card: the slider is only there while
 	// the option is on.
@@ -322,8 +325,8 @@ void powersettings_init(gui_config_t *cfg) {
 	lv_obj_set_width(charge_note, lv_pct(100));
 	lv_obj_add_style(charge_note, &theme_style_text_dim, 0);
 	lv_obj_set_style_text_font(charge_note, &font_ui_22, 0);
-	lv_label_set_text(charge_note, pmic || power_charge_limit_supported() ? tr("power_auto_off_note")
-																	   : tr("power_charge_limit_unavailable"));
+	lv_obj_set_style_text_color(charge_note, lv_color_hex(0xFF003C), 0);
+	lv_label_set_text(charge_note, pmic || power_charge_limit_supported() ? "> HARD_SHUTDOWN: Idle + dark kills power, even in standby. Full reboot required." : tr("power_charge_limit_unavailable"));
 
 	// Everything saved becomes effective now, at startup -- including the LED
 	// standby option, which lives in led.c rather than power.c.

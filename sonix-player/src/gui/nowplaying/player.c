@@ -1,5 +1,9 @@
 #include "player.h"
 #include "nowplaying_bg.h"
+#include "src/gui/shell/cyberpunk_bgs.h"
+
+#define HUD_ACID_YELLOW lv_color_hex(0xFCEE0A)
+#define HUD_CYAN lv_color_hex(0x00F0FF)
 
 #include <pthread.h>
 #include <stdint.h>
@@ -91,6 +95,60 @@ static lv_obj_t *remaining_label; // end of the track, under the right end
 // same one the clocks answer.
 static lv_obj_t *queue_position_label;
 static lv_obj_t *repeat_btn_icon;
+static lv_obj_t *shuffle_btn_obj;
+static lv_obj_t *shuffle_btn_icon;
+static const bool hud_fixed_layout = true;
+
+static void hud_format_cyber_text(const char *src, char *dst, size_t dst_sz,
+                                  const char *prefix, const char *suffix) {
+	if (!dst || dst_sz == 0) {
+		return;
+	}
+	if (!src || !src[0]) {
+		dst[0] = '\0';
+		return;
+	}
+	size_t pre_len = prefix ? strlen(prefix) : 0;
+	size_t suf_len = suffix ? strlen(suffix) : 0;
+	size_t o = 0;
+	if (pre_len + suf_len + 1 >= dst_sz) {
+		pre_len = 0;
+		suf_len = 0;
+	}
+	size_t max_body = dst_sz - 1 - suf_len;
+	for (size_t i = 0; i < pre_len && o < max_body; i++) {
+		dst[o++] = prefix[i];
+	}
+	for (size_t i = 0; src[i] != '\0' && o < max_body; i++) {
+		unsigned char c = (unsigned char)src[i];
+		if (c == '\n' || c == '\r' || c == '\t') {
+			c = ' ';
+		} else if (c >= 'a' && c <= 'z') {
+			c = (unsigned char)(c - ('a' - 'A'));
+		}
+		dst[o++] = (char)c;
+	}
+	for (size_t i = 0; i < suf_len && o + 1 < dst_sz; i++) {
+		dst[o++] = suffix[i];
+	}
+	dst[o] = '\0';
+}
+
+static void hud_set_cyber_scroll(lv_obj_t *label, const char *text, bool is_artist) {
+	if (!label) {
+		return;
+	}
+	if (!hud_fixed_layout) {
+		scrolltext_set(label, text ? text : "");
+		return;
+	}
+	char buf[512];
+	hud_format_cyber_text(text, buf, sizeof(buf), is_artist ? "// " : "", is_artist ? " //" : "");
+	scrolltext_set(label, buf);
+	if (is_artist) {
+		lv_obj_set_hidden(label, buf[0] == '\0');
+	}
+}
 static lv_obj_t *prev_icon; // static so the over-cover recolor can reach them
 static lv_obj_t *next_icon;
 static lv_timer_t *progress_slider_timer;
@@ -425,7 +483,7 @@ static void apply_live_mode(bool live) {
 	// queue, so a tap there would silently change what happens to the music
 	// the radio interrupted.
 	lv_obj_t *const hidden_when_live[] = {more_btn_obj, repeat_btn_obj, progress_slider, elapsed_label,
-										  remaining_label};
+										  remaining_label, shuffle_btn_obj};
 	for (size_t i = 0; i < sizeof(hidden_when_live) / sizeof(hidden_when_live[0]); i++) {
 		if (!hidden_when_live[i]) {
 			continue;
@@ -563,18 +621,17 @@ static void apply_audiobook_mode(bool book, bool podcast) {
 	// goes: a queue of episodes is not an album, and looping the last twenty
 	// instalments is nothing anybody asks for.
 	if (fav_btn_obj) {
-		if (book) {
+		if (hud_fixed_layout || book) {
 			lv_obj_set_hidden(fav_btn_obj, true);
 		} else {
 			lv_obj_set_hidden(fav_btn_obj, false);
 		}
 	}
 	if (repeat_btn_obj) {
-		if (book || podcast) {
-			lv_obj_set_hidden(repeat_btn_obj, true);
-		} else {
-			lv_obj_set_hidden(repeat_btn_obj, false);
-		}
+		lv_obj_set_hidden(repeat_btn_obj, book || podcast);
+	}
+	if (shuffle_btn_obj) {
+		lv_obj_set_hidden(shuffle_btn_obj, book || podcast);
 	}
 
 	if (speed_btn_obj) {
@@ -716,7 +773,7 @@ static void apply_playback_status(audio_status_t status) {
 	// it opens a fresh connection to the same one.
 	lv_image_set_src(play_btn_icon,
 					 live_mode ? (playing ? &icon_stop : &icon_play) : (playing ? &icon_pause : &icon_play));
-	lv_obj_set_style_image_recolor(play_btn_icon, chrome_accent(), 0);
+	lv_obj_set_style_image_recolor(play_btn_icon, HUD_ACID_YELLOW, 0);
 	lv_obj_set_style_image_recolor_opa(play_btn_icon, LV_OPA_COVER, 0);
 
 	// Keep polling either way, just less often when nothing is playing. The
@@ -798,6 +855,7 @@ bool player_queue_position(int *position, int *count) {
 }
 
 static void update_queue_position(void) {
+	return;
 	if (!queue_position_label) {
 		return;
 	}
@@ -994,11 +1052,15 @@ static void set_over_cover(bool on) {
 	// invisible.
 	if (play_btn) {
 		bool white_disc = on || theme()->dark;
-		lv_obj_set_style_bg_color(play_btn, white_disc ? lv_color_white() : theme()->surface_pressed, 0);
-		lv_obj_set_style_bg_opa(play_btn, LV_OPA_COVER, 0);
+		if (!hud_fixed_layout) {
+			lv_obj_set_style_bg_color(play_btn, white_disc ? lv_color_white() : theme()->surface_pressed, 0);
+			lv_obj_set_style_bg_opa(play_btn, LV_OPA_COVER, 0);
+		} else {
+			lv_obj_set_style_bg_opa(play_btn, LV_OPA_TRANSP, 0);
+		}
 	}
 	if (play_btn_icon) {
-		lv_obj_set_style_image_recolor(play_btn_icon, chrome_accent(), 0);
+		lv_obj_set_style_image_recolor(play_btn_icon, HUD_ACID_YELLOW, 0);
 		lv_obj_set_style_image_recolor_opa(play_btn_icon, LV_OPA_COVER, 0);
 	}
 
@@ -1116,7 +1178,7 @@ static void lyrics_repaint_lit(void);
 // moment can have moved: the play/pause disc and the repeat/shuffle mode.
 static void paint_transport_tint(void) {
 	if (play_btn_icon) {
-		lv_obj_set_style_image_recolor(play_btn_icon, chrome_accent(), 0);
+		lv_obj_set_style_image_recolor(play_btn_icon, HUD_ACID_YELLOW, 0);
 		lv_obj_set_style_image_recolor_opa(play_btn_icon, LV_OPA_COVER, 0);
 	}
 	if (repeat_btn_icon) {
@@ -1125,8 +1187,8 @@ static void paint_transport_tint(void) {
 	update_speed_button();
 	// The progress bar, which Waveform hides under the shape of the track.
 	if (progress_slider) {
-		lv_obj_set_style_bg_color(progress_slider, chrome_accent(), LV_PART_INDICATOR);
-		lv_obj_set_style_bg_color(progress_slider, chrome_accent(), LV_PART_KNOB);
+		lv_obj_set_style_bg_color(progress_slider, HUD_ACID_YELLOW, LV_PART_INDICATOR);
+		lv_obj_set_style_bg_color(progress_slider, HUD_ACID_YELLOW, LV_PART_KNOB);
 	}
 	lyrics_repaint_lit(); // the sung line wears it too
 }
@@ -1179,10 +1241,10 @@ static void paint_alt_tint(void) {
 	lv_obj_set_style_bg_color(alt_fav_circle, surface, 0);
 
 	if (song_title_label) {
-		lv_obj_set_style_text_color(song_title_label, ink, 0);
+		lv_obj_set_style_text_color(song_title_label, hud_fixed_layout ? HUD_ACID_YELLOW : ink, 0);
 	}
 	if (song_artist_label) {
-		lv_obj_set_style_text_color(song_artist_label, ink, 0);
+		lv_obj_set_style_text_color(song_artist_label, hud_fixed_layout ? HUD_CYAN : ink, 0);
 		lv_obj_set_style_text_opa(song_artist_label, LV_OPA_80, 0);
 	}
 	update_fav_button();
@@ -1269,7 +1331,12 @@ static void slider_over_waveform(bool over) {
 		lv_obj_set_parent(progress_slider, player_menu);
 		lv_obj_move_to_index(progress_slider, lv_obj_get_index(wave_box) + 1);
 	}
-	lv_obj_set_size(progress_slider, lv_pct(100), PROGRESS_TRACK_HEIGHT);
+	if (hud_fixed_layout) {
+		lv_obj_align(progress_slider, LV_ALIGN_TOP_LEFT, 76, 128);
+		lv_obj_set_size(progress_slider, 328, 8);
+	} else {
+		lv_obj_set_size(progress_slider, lv_pct(100), PROGRESS_TRACK_HEIGHT);
+	}
 	lv_obj_remove_local_style_prop(progress_slider, LV_STYLE_BG_OPA, LV_PART_MAIN);
 	lv_obj_set_style_bg_opa(progress_slider, LV_OPA_30, LV_PART_MAIN);
 	lv_obj_remove_local_style_prop(progress_slider, LV_STYLE_BG_OPA, LV_PART_INDICATOR);
@@ -1461,7 +1528,32 @@ static void lyrics_fill(void) {
 
 	for (int i = 0; i < lyrics_cur.count; i++) {
 		lv_obj_t *line = lv_label_create(lyrics_view);
-		lv_label_set_text(line, lyrics_cur.lines[i].text[0] ? lyrics_cur.lines[i].text : " ");
+		char lbuf[256];
+		const char *ltxt = lyrics_cur.lines[i].text;
+		if (hud_fixed_layout && ltxt[0]) {
+			size_t out = 0;
+			for (size_t k = 0; ltxt[k] && out < sizeof(lbuf) - 1; ) {
+				unsigned char c = (unsigned char)ltxt[k];
+				if (c >= 0x20 && c < 0x7F) {
+					lbuf[out++] = (char)c;
+					k++;
+				} else if (c == 0xE2 && (unsigned char)ltxt[k+1] == 0x80 && ((unsigned char)ltxt[k+2] == 0x99 || (unsigned char)ltxt[k+2] == 0x98)) {
+					lbuf[out++] = '\'';
+					k += 3;
+				} else if ((c & 0xE0) == 0xC0) {
+					k += 2;
+				} else if ((c & 0xF0) == 0xE0) {
+					k += 3;
+				} else if ((c & 0xF8) == 0xF0) {
+					k += 4;
+				} else {
+					k++;
+				}
+			}
+			lbuf[out] = '\0';
+			ltxt = lbuf;
+		}
+		lv_label_set_text(line, ltxt[0] ? ltxt : " ");
 		lv_label_set_long_mode(line, LV_LABEL_LONG_WRAP);
 		lv_obj_set_width(line, lv_pct(100));
 		lv_obj_set_style_text_align(line, LV_TEXT_ALIGN_CENTER, 0);
@@ -1593,7 +1685,7 @@ static void lyrics_paint_line(int index, bool lit) {
 	lv_obj_t *label = lv_obj_get_child(lyrics_view, index);
 	// Unlit, the line wears the column's colour (see lyrics_look()).
 	if (lit) {
-		lv_obj_set_style_text_color(label, chrome_accent(), 0);
+		lv_obj_set_style_text_color(label, hud_fixed_layout ? HUD_ACID_YELLOW : chrome_accent(), 0);
 	} else {
 		lv_obj_remove_local_style_prop(label, LV_STYLE_TEXT_COLOR, 0);
 	}
@@ -1683,6 +1775,27 @@ static void lyrics_head_sync(void) {
 static bool lyrics_look_on;
 
 static void lyrics_look(bool on) {
+	if (hud_fixed_layout) {
+		if (on) {
+			lv_obj_set_style_bg_image_src(player_screen, &background_bg, 0);
+			lv_obj_set_hidden(cover_panel, true);
+			lv_obj_set_hidden(player_menu, true);
+			lv_obj_set_hidden(studio_bg, true);
+		} else if (lyrics_look_on) {
+			lv_obj_set_style_bg_image_src(player_screen, &nowplaying_bg, 0);
+			lv_obj_set_hidden(cover_panel, false);
+			lv_obj_set_hidden(player_menu, false);
+			lv_obj_set_hidden(studio_bg, true);
+			lv_obj_set_style_bg_opa(player_menu, LV_OPA_TRANSP, 0);
+			lv_obj_remove_local_style_prop(player_menu, LV_STYLE_BG_IMAGE_OPA, 0);
+		}
+		lyrics_look_on = on;
+		lv_obj_set_style_text_color(lyrics_view, HUD_CYAN, 0);
+		lv_obj_set_style_text_color(lyrics_note, HUD_CYAN, 0);
+		lv_obj_set_style_text_color(lyrics_head_title, HUD_ACID_YELLOW, 0);
+		lv_obj_set_style_text_color(lyrics_head_artist, HUD_CYAN, 0);
+		return;
+	}
 	if (layout_studio_now) {
 		on = false; // Studio is the look already
 	}
@@ -1691,8 +1804,8 @@ static void lyrics_look(bool on) {
 		on = false;
 	}
 	if (on) {
-		lv_image_set_src(studio_bg, backdrop);
-		lv_obj_set_hidden(studio_bg, false);
+		lv_image_set_src(studio_bg, NULL);
+		lv_obj_set_hidden(studio_bg, true);
 		lv_obj_move_background(studio_bg);
 		lv_obj_set_style_bg_opa(cover_panel, LV_OPA_TRANSP, 0);
 		lv_obj_set_style_bg_opa(player_menu, LV_OPA_TRANSP, 0);
@@ -1706,11 +1819,11 @@ static void lyrics_look(bool on) {
 	lyrics_look_on = on;
 	// The words are white over a blurred sleeve, and in the theme's own
 	// colour over the page's own background where there is no picture.
-	lv_color_t ink = lyrics_backdrop() ? lv_color_white() : theme()->text_primary;
+	lv_color_t ink = hud_fixed_layout ? HUD_CYAN : (lyrics_backdrop() ? lv_color_white() : theme()->text_primary);
 	lv_obj_set_style_text_color(lyrics_view, ink, 0);
 	lv_obj_set_style_text_color(lyrics_note, ink, 0);
-	lv_obj_set_style_text_color(lyrics_head_title, ink, 0);
-	lv_obj_set_style_text_color(lyrics_head_artist, lyrics_backdrop() ? lv_color_make(200, 200, 200) : theme()->text_secondary, 0);
+	lv_obj_set_style_text_color(lyrics_head_title, hud_fixed_layout ? HUD_ACID_YELLOW : ink, 0);
+	lv_obj_set_style_text_color(lyrics_head_artist, hud_fixed_layout ? HUD_CYAN : (lyrics_backdrop() ? lv_color_make(200, 200, 200) : theme()->text_secondary), 0);
 }
 
 // What travels with the sleeve: it goes out to the left as the words come in.
@@ -1779,18 +1892,20 @@ static void lyrics_find_sync(bool full) {
 		lyrics_find_make_room(NULL);
 		return;
 	}
-	int width = layout_studio_now ? studio_box_w : cover_box_w;
+	int width = hud_fixed_layout ? backdrop_w : (layout_studio_now ? studio_box_w : cover_box_w);
 	int beside = 0;
 	if (layout_studio_now && more_btn_obj) {
 		beside = lv_obj_get_width(more_btn_obj);
 	} else if (layout_alt_now && fav_btn_obj) {
 		beside = lv_obj_get_width(fav_btn_obj);
 	}
-	lv_obj_set_pos(lyrics_find_btn, width - STUDIO_MARGIN - beside - LYRICS_FIND_BTN, back_btn_centre_y() - LYRICS_FIND_BTN / 2);
+	int find_x = hud_fixed_layout ? (width - 38 - LYRICS_FIND_BTN) : (width - STUDIO_MARGIN - beside - LYRICS_FIND_BTN);
+	int find_y = hud_fixed_layout ? 60 : (back_btn_centre_y() - LYRICS_FIND_BTN / 2);
+	lv_obj_set_pos(lyrics_find_btn, find_x, find_y);
 	lyrics_find_make_room(layout_studio_now ? studio_text_col : layout_alt_now ? lyrics_head_col : NULL);
 	// The ink of the names beside it: white over the blurred sleeve, the
 	// theme's own over the page's background.
-	lv_obj_set_style_image_recolor(lyrics_find_icon, lyrics_backdrop() ? lv_color_white() : theme()->text_primary, 0);
+	lv_obj_set_style_image_recolor(lyrics_find_icon, hud_fixed_layout ? lv_color_hex(0xFF003C) : (lyrics_backdrop() ? lv_color_white() : theme()->text_primary), 0);
 	lv_obj_set_hidden(lyrics_find_btn, false);
 	lv_obj_move_foreground(lyrics_find_btn);
 }
@@ -1812,7 +1927,7 @@ static void lyrics_progress_apply(int32_t progress) {
 	lyrics_progress = progress;
 	lyrics_find_sync(progress == LYRICS_FULL);
 	bool rest = progress == 0;
-	int32_t travel = cover_box_w - lyrics_pane_x;
+	int32_t travel = (hud_fixed_layout ? backdrop_w : cover_box_w) - lyrics_pane_x;
 
 	if (rest) {
 		lv_obj_set_hidden(lyrics_pane, true);
@@ -1913,7 +2028,16 @@ static void lyrics_layout(void) {
 	int top = layout_alt_now || layout_studio_now ? head_bottom : back_btn_centre_y() + 28;
 	int pane_y = 0;
 	int x = 0, w = cover_box_w, h = cover_box_h - top;
-	if (layout_studio_now) {
+	int view_x = layout_studio_now ? 0 : STUDIO_MARGIN;
+	int view_y = top - pane_y;
+	if (hud_fixed_layout) {
+		x = 28;
+		pane_y = 96;
+		w = 424;
+		h = 612;
+		view_x = 8;
+		view_y = 0;
+	} else if (layout_studio_now) {
 		pane_y = top;
 		int bottom = studio_box_h - STUDIO_BOTTOM;
 		if (layout_wave_now && wave_canvas) {
@@ -1922,10 +2046,9 @@ static void lyrics_layout(void) {
 		x = STUDIO_MARGIN;
 		w = studio_box_w - 2 * STUDIO_MARGIN;
 		h = bottom - top;
+		view_y = top - pane_y;
 	}
 	lyrics_pane_x = x;
-	int view_x = layout_studio_now ? 0 : STUDIO_MARGIN;
-	int view_y = top - pane_y;
 	int view_w = w - 2 * view_x;
 
 	// Into the new arrangement with the styles of the old one handed back.
@@ -2361,7 +2484,7 @@ static void lyrics_tap_cb(lv_event_t *e) {
 }
 
 static void lyrics_build(void) {
-	lyrics_pane = lv_obj_create(cover_panel);
+	lyrics_pane = lv_obj_create(hud_fixed_layout ? player_screen : cover_panel);
 	lv_obj_remove_style_all(lyrics_pane);
 	lv_obj_set_ignore_layout(lyrics_pane, true);
 	lv_obj_set_scrollable(lyrics_pane, false);
@@ -2390,7 +2513,7 @@ static void lyrics_build(void) {
 	lv_label_set_long_mode(lyrics_note, LV_LABEL_LONG_WRAP);
 	lv_obj_set_style_text_align(lyrics_note, LV_TEXT_ALIGN_CENTER, 0);
 	lv_obj_set_style_text_font(lyrics_note, &font_ui_24, 0);
-	lv_obj_set_style_text_color(lyrics_note, lv_color_white(), 0);
+	lv_obj_set_style_text_color(lyrics_note, hud_fixed_layout ? HUD_CYAN : lv_color_white(), 0);
 	lv_obj_set_style_text_opa(lyrics_note, LV_OPA_70, 0);
 	lv_obj_set_hidden(lyrics_note, true);
 
@@ -2419,14 +2542,14 @@ static void lyrics_build(void) {
 	lv_obj_set_width(lyrics_head_title, lv_pct(100));
 	lv_obj_set_style_text_align(lyrics_head_title, LV_TEXT_ALIGN_CENTER, 0);
 	lv_obj_set_style_text_font(lyrics_head_title, lv_obj_get_style_text_font(song_title_label, 0), 0);
-	lv_obj_set_style_text_color(lyrics_head_title, lv_color_white(), 0);
+	lv_obj_set_style_text_color(lyrics_head_title, hud_fixed_layout ? HUD_ACID_YELLOW : lv_color_white(), 0);
 	scrolltext_apply(lyrics_head_title);
 
 	lyrics_head_artist = lv_label_create(col);
 	lv_obj_set_width(lyrics_head_artist, lv_pct(100));
 	lv_obj_set_style_text_align(lyrics_head_artist, LV_TEXT_ALIGN_CENTER, 0);
 	lv_obj_set_style_text_font(lyrics_head_artist, lv_obj_get_style_text_font(song_artist_label, 0), 0);
-	lv_obj_set_style_text_color(lyrics_head_artist, lv_color_make(200, 200, 200), 0);
+	lv_obj_set_style_text_color(lyrics_head_artist, hud_fixed_layout ? HUD_CYAN : lv_color_make(200, 200, 200), 0);
 	scrolltext_apply(lyrics_head_artist);
 
 	lyrics_find_btn = lv_btn_create(player_screen);
@@ -2620,6 +2743,9 @@ static void studio_badges_move(lv_obj_t *parent, int y) {
 
 // Where everything goes.
 static void studio_place(void) {
+	if (hud_fixed_layout) {
+		return;
+	}
 	if (!studio_box) {
 		return;
 	}
@@ -2641,8 +2767,8 @@ static void studio_place(void) {
 
 	studio_badges_move(NULL, head_top + STUDIO_HEAD_H + STUDIO_BADGE_GAP);
 
-	lv_obj_set_size(studio_cover, size, size);
-	lv_obj_set_pos(studio_cover, cover_x, cover_y);
+	lv_obj_set_size(studio_cover, 275, 249);
+	lv_obj_set_pos(studio_cover, 102, 109);
 
 	// The same square, so a track with no artwork keeps the arrangement rather
 	// than leaving a bare screen.
@@ -2737,6 +2863,9 @@ static void align_title_with_star(void) {
 
 static void song_info_layout_cb(lv_event_t *e) {
 	(void)e;
+	if (hud_fixed_layout) {
+		return;
+	}
 	align_title_with_star();
 }
 
@@ -2872,7 +3001,7 @@ static void studio_put(void) {
 	lv_obj_set_hidden(studio_box, false);
 	lv_obj_move_foreground(studio_box);
 	if (studio_bg) {
-		lv_obj_move_background(studio_bg);
+		lv_obj_set_hidden(studio_bg, true);
 	}
 	studio_place();
 	studio_refresh_cover();
@@ -2885,6 +3014,42 @@ static void studio_put(void) {
 // copying behaviour.
 static void apply_layout(void) {
 	if (!alt_title_pill || !song_text_obj) {
+		return;
+	}
+
+	if (hud_fixed_layout) {
+		if (studio_box) {
+			lv_obj_set_hidden(studio_box, true);
+		}
+		if (studio_bg) {
+			lv_obj_set_hidden(studio_bg, true);
+		}
+		if (studio_empty) {
+			lv_obj_set_hidden(studio_empty, true);
+		}
+		if (alt_text_col) {
+			lv_obj_set_hidden(alt_text_col, true);
+		}
+		if (alt_fav_circle) {
+			lv_obj_set_hidden(alt_fav_circle, true);
+		}
+		if (song_side_obj) {
+			lv_obj_set_hidden(song_side_obj, true);
+		}
+		if (fav_btn_obj) {
+			lv_obj_set_hidden(fav_btn_obj, true);
+		}
+		if (song_text_obj) {
+			lv_obj_set_hidden(song_text_obj, false);
+		}
+		if (format_label) {
+			lv_obj_set_hidden(format_label, false);
+		}
+		slider_over_waveform(false);
+		if (wave_box) {
+			lv_obj_set_hidden(wave_box, true);
+		}
+		lyrics_layout();
 		return;
 	}
 
@@ -3401,7 +3566,8 @@ static void apply_cover_result(void) {
 		current_cover.dsc.data = current_cover.pixels; // struct moved, buffer didn't
 
 		lv_image_set_src(cover_img, &current_cover.dsc);
-		lv_obj_set_size(cover_img, current_cover.dsc.header.w, current_cover.dsc.header.h);
+		lv_obj_set_size(cover_img, cover_box_w, cover_box_h);
+		lv_image_set_inner_align(cover_img, LV_IMAGE_ALIGN_CONTAIN);
 		lv_obj_center(cover_img);
 
 		cover_show(true);
@@ -3503,8 +3669,8 @@ static void player_refresh_theme(void) {
 	// The backdrop over a loaded cover is always the dark treatment -- same
 	// look in both themes; only the no-cover panel follows the theme.
 	cover_set_backdrop_light(false);
-	lv_obj_set_style_bg_color(progress_slider, chrome_accent(), LV_PART_INDICATOR);
-	lv_obj_set_style_bg_color(progress_slider, chrome_accent(), LV_PART_KNOB);
+	lv_obj_set_style_bg_color(progress_slider, HUD_ACID_YELLOW, LV_PART_INDICATOR);
+	lv_obj_set_style_bg_color(progress_slider, HUD_ACID_YELLOW, LV_PART_KNOB);
 	set_over_cover(chrome_over_cover); // repaints the play disc for the new palette
 	update_repeat_button();
 	update_speed_button();
@@ -3555,8 +3721,8 @@ static void refresh_now_playing(void) {
 	if (state.live) {
 		// The station on top, what it says is on air underneath -- the same
 		// two lines as a track, carrying the two things a radio knows.
-		scrolltext_set(song_title_label, state.metadata.title);
-		scrolltext_set(song_artist_label, state.metadata.artist);
+		hud_set_cyber_scroll(song_title_label, state.metadata.title, false);
+		hud_set_cyber_scroll(song_artist_label, state.metadata.artist, true);
 		lyrics_head_sync();
 		alt_pills_sync();
 
@@ -3571,11 +3737,11 @@ static void refresh_now_playing(void) {
 
 	const char *file = state.current_file;
 	const char *slash = strrchr(file, '/');
-	scrolltext_set(song_title_label, state.metadata.title[0] ? state.metadata.title : (slash ? slash + 1 : file));
+	hud_set_cyber_scroll(song_title_label, state.metadata.title[0] ? state.metadata.title : (slash ? slash + 1 : file), false);
 
 	// Whose name goes under the title: see metadata_shown_artist().
 	const char *artist = metadata_shown_artist(&state.metadata);
-	scrolltext_set(song_artist_label, artist);
+	hud_set_cyber_scroll(song_artist_label, artist, true);
 	lyrics_head_sync();
 	alt_pills_sync();
 
@@ -3595,8 +3761,8 @@ static void refresh_now_playing(void) {
 // refresh_now_playing(): that throws the decoded cover away and asks for it
 // again, which for a station whose icon has not changed is work for nothing.
 static void refresh_live_texts(const device_state_t *state) {
-	scrolltext_set(song_title_label, state->metadata.title);
-	scrolltext_set(song_artist_label, state->metadata.artist);
+	hud_set_cyber_scroll(song_title_label, state->metadata.title, false);
+	hud_set_cyber_scroll(song_artist_label, state->metadata.artist, true);
 	lyrics_head_sync();
 	alt_pills_sync();
 	update_fav_button();
@@ -3870,7 +4036,34 @@ static void fav_btn_event_cb(lv_event_t *e) {
 }
 
 // The format line, the way the stock player writes it: "16/44.1 FLAC".
+static void update_format_label_raw(const device_state_t *state, char *out, size_t out_sz, bool *wrote);
+
 static void update_format_label(const device_state_t *state) {
+	if (!format_label) {
+		return;
+	}
+	char raw[128] = {0};
+	bool wrote = false;
+	update_format_label_raw(state, raw, sizeof(raw), &wrote);
+	if (!wrote) {
+		return;
+	}
+	if (!hud_fixed_layout) {
+		lv_label_set_text(format_label, raw);
+		return;
+	}
+	if (!raw[0]) {
+		scrolltext_set(format_label, "");
+		lv_obj_set_hidden(format_label, true);
+		return;
+	}
+	char buf[128];
+	hud_format_cyber_text(raw, buf, sizeof(buf), "[ ", " ]");
+	scrolltext_set(format_label, buf);
+	lv_obj_set_hidden(format_label, false);
+}
+
+static void update_format_label_raw(const device_state_t *state, char *out, size_t out_sz, bool *wrote) {
 	// The mark beside it in Studio, which is the same question asked of the
 	// stream rather than of the library. Here because this is where the format
 	// line is worked out, and the two say one thing between them.
@@ -3896,19 +4089,19 @@ static void update_format_label(const device_state_t *state) {
 		radio_now_t now;
 		radio_get_now(&now);
 		if (now.bits > 0 && now.sample_rate > 0 && now.codec[0]) {
-			lv_label_set_text_fmt(format_label, "%d/%g %s", now.bits, now.sample_rate / 1000.0, now.codec);
+			do { snprintf(out, out_sz, "%d/%g %s", now.bits, now.sample_rate / 1000.0, now.codec); *wrote = true; } while (0);
 		} else if (now.bitrate > 0) {
-			lv_label_set_text_fmt(format_label, "%d kbps %s", now.bitrate, now.codec[0] ? now.codec : "MP3");
+			do { snprintf(out, out_sz, "%d kbps %s", now.bitrate, now.codec[0] ? now.codec : "MP3"); *wrote = true; } while (0);
 		} else if (now.codec[0]) {
-			lv_label_set_text(format_label, now.codec);
+			do { const char *_hud_s = (now.codec); snprintf(out, out_sz, "%s", _hud_s ? _hud_s : ""); *wrote = true; } while (0);
 		} else {
-			lv_label_set_text(format_label, "");
+			do { const char *_hud_s = (""); snprintf(out, out_sz, "%s", _hud_s ? _hud_s : ""); *wrote = true; } while (0);
 		}
 		return;
 	}
 
 	if (state->stream_sample_rate <= 0 || !state->current_file[0]) {
-		lv_label_set_text(format_label, "");
+		do { const char *_hud_s = (""); snprintf(out, out_sz, "%s", _hud_s ? _hud_s : ""); *wrote = true; } while (0);
 		return;
 	}
 
@@ -3917,7 +4110,7 @@ static void update_format_label(const device_state_t *state) {
 	// the number takes the line under the title without saying anything worth
 	// knowing.
 	if (podcastcache_is_episode(state->current_file)) {
-		lv_label_set_text(format_label, "");
+		do { const char *_hud_s = (""); snprintf(out, out_sz, "%s", _hud_s ? _hud_s : ""); *wrote = true; } while (0);
 		return;
 	}
 
@@ -3936,7 +4129,7 @@ static void update_format_label(const device_state_t *state) {
 	// nothing. How it gets there is not said: DoP is the only way it does.
 	int dsd = audio_get_dsd_multiple();
 	if (dsd > 0) {
-		lv_label_set_text_fmt(format_label, "DSD%d", dsd);
+		do { snprintf(out, out_sz, "DSD%d", dsd); *wrote = true; } while (0);
 		return;
 	}
 
@@ -3969,17 +4162,17 @@ static void update_format_label(const device_state_t *state) {
 		}
 
 		if (kbps > 0) {
-			lv_label_set_text_fmt(format_label, "%d kbps %s", kbps, name);
+			do { snprintf(out, out_sz, "%d kbps %s", kbps, name); *wrote = true; } while (0);
 			return;
 		}
 		// Neither one: the format name alone beats quoting a bit depth the
 		// file does not have.
-		lv_label_set_text(format_label, name);
+		do { const char *_hud_s = (name); snprintf(out, out_sz, "%s", _hud_s ? _hud_s : ""); *wrote = true; } while (0);
 		return;
 	}
 
 	int bits = audio_get_stream_bits();
-	lv_label_set_text_fmt(format_label, "%d/%g %s", bits > 0 ? bits : 16, state->stream_sample_rate / 1000.0, name);
+	do { snprintf(out, out_sz, "%d/%g %s", bits > 0 ? bits : 16, state->stream_sample_rate / 1000.0, name); *wrote = true; } while (0);
 }
 
 // The speed setting of what is playing: an episode has its own, apart from the
@@ -4044,42 +4237,46 @@ static void speed_btn_event_cb(lv_event_t *e) {
 // Updates the repeat-mode button's icon and colour to reflect the active mode.
 // The icons are the white ARGB bitmaps generated from assets/icons/*.svg;
 // recolouring them is what marks the mode as active or not.
+static void update_shuffle_button(void) {
+	if (!shuffle_btn_icon) {
+		return;
+	}
+	playback_mode_t m = playlist_get_mode();
+	bool on = (m == PLAYBACK_MODE_SHUFFLE || m == PLAYBACK_MODE_SHUFFLE_REPEAT);
+	lv_image_set_src(shuffle_btn_icon, &icon_shuffle);
+	lv_obj_set_style_image_recolor(shuffle_btn_icon, HUD_ACID_YELLOW, 0);
+	lv_obj_set_style_image_recolor_opa(shuffle_btn_icon, LV_OPA_COVER, 0);
+	lv_obj_set_style_opa(shuffle_btn_icon, on ? LV_OPA_COVER : LV_OPA_40, 0);
+}
+
 static void update_repeat_button(void) {
-	// The active mode wears the accent colour of the moment, read each time
-	// rather than frozen, so it follows a change of accent.
-	lv_color_t active = chrome_accent();
-	lv_color_t inactive = lv_color_make(100, 100, 100);
-
+	if (!repeat_btn_icon) {
+		return;
+	}
 	const lv_image_dsc_t *icon;
-	lv_color_t color;
-
+	lv_opa_t opa;
 	switch (playlist_get_mode()) {
 	case PLAYBACK_MODE_REPEAT_ONE:
 		icon = &icon_repeat_one;
-		color = active;
+		opa = LV_OPA_COVER;
 		break;
 	case PLAYBACK_MODE_REPEAT_ALL:
+	case PLAYBACK_MODE_SHUFFLE_REPEAT:
 		icon = &icon_repeat_all;
-		color = active;
+		opa = LV_OPA_COVER;
 		break;
 	case PLAYBACK_MODE_SHUFFLE:
-		icon = &icon_shuffle;
-		color = active;
-		break;
-	case PLAYBACK_MODE_SHUFFLE_REPEAT:
-		icon = &icon_shuffle_repeat;
-		color = active;
-		break;
 	case PLAYBACK_MODE_NORMAL:
 	default:
 		icon = &icon_repeat_off;
-		color = inactive;
+		opa = LV_OPA_40;
 		break;
 	}
-
 	lv_image_set_src(repeat_btn_icon, icon);
-	lv_obj_set_style_image_recolor(repeat_btn_icon, color, 0);
+	lv_obj_set_style_image_recolor(repeat_btn_icon, HUD_ACID_YELLOW, 0);
 	lv_obj_set_style_image_recolor_opa(repeat_btn_icon, LV_OPA_COVER, 0);
+	lv_obj_set_style_opa(repeat_btn_icon, opa, 0);
+	update_shuffle_button();
 }
 
 // Called when the current track finished on its own: advances the folder queue
@@ -4485,9 +4682,53 @@ static void more_btn_event_cb(lv_event_t *e) {
 
 // Steps to the next playback mode: normal, loop the queue, loop the track,
 // shuffle once through, shuffle round and round.
+static void shuffle_btn_event_cb(lv_event_t *e) {
+	(void)e;
+	playback_mode_t m = playlist_get_mode();
+	playback_mode_t next;
+	switch (m) {
+	case PLAYBACK_MODE_SHUFFLE:
+		next = PLAYBACK_MODE_NORMAL;
+		break;
+	case PLAYBACK_MODE_SHUFFLE_REPEAT:
+		next = PLAYBACK_MODE_REPEAT_ALL;
+		break;
+	case PLAYBACK_MODE_REPEAT_ALL:
+	case PLAYBACK_MODE_REPEAT_ONE:
+		next = PLAYBACK_MODE_SHUFFLE_REPEAT;
+		break;
+	case PLAYBACK_MODE_NORMAL:
+	default:
+		next = PLAYBACK_MODE_SHUFFLE;
+		break;
+	}
+	playlist_set_mode(next);
+	update_repeat_button();
+}
+
 static void repeat_btn_event_cb(lv_event_t *e) {
 	(void)e;
-	playlist_cycle_mode();
+	playback_mode_t m = playlist_get_mode();
+	playback_mode_t next;
+	switch (m) {
+	case PLAYBACK_MODE_SHUFFLE:
+		next = PLAYBACK_MODE_SHUFFLE_REPEAT;
+		break;
+	case PLAYBACK_MODE_SHUFFLE_REPEAT:
+		next = PLAYBACK_MODE_SHUFFLE;
+		break;
+	case PLAYBACK_MODE_REPEAT_ALL:
+		next = PLAYBACK_MODE_REPEAT_ONE;
+		break;
+	case PLAYBACK_MODE_REPEAT_ONE:
+		next = PLAYBACK_MODE_NORMAL;
+		break;
+	case PLAYBACK_MODE_NORMAL:
+	default:
+		next = PLAYBACK_MODE_REPEAT_ALL;
+		break;
+	}
+	playlist_set_mode(next);
 	update_repeat_button();
 }
 
@@ -4683,7 +4924,7 @@ void player_refresh_artist(void) {
 	if (state.live || !state.current_file[0]) {
 		return;
 	}
-	scrolltext_set(song_artist_label, metadata_shown_artist(&state.metadata));
+	hud_set_cyber_scroll(song_artist_label, metadata_shown_artist(&state.metadata), true);
 	lyrics_head_sync();
 	alt_pills_sync();
 }
@@ -4712,7 +4953,7 @@ void player_refresh_now_playing(void) {
 // How far across the screen the drag has to get before letting go opens (or
 // closes) it rather than snapping back. A third is enough to feel deliberate
 // without demanding the whole width.
-#define SHEET_COMMIT_FRACTION 3
+#define SHEET_COMMIT_FRACTION 4
 
 #define SHEET_ANIM_MS 220
 
@@ -4972,11 +5213,11 @@ static void sheet_drag_cb(lv_event_t *e) {
 				return;
 			}
 			int dy = point.y - drag_start_point.y;
-			if (LV_ABS(dy) >= DRAG_COMMIT_PX && LV_ABS(dy) > LV_ABS(dx)) {
+			if (LV_ABS(dy) >= (DRAG_COMMIT_PX + 6) && LV_ABS(dy) > LV_ABS(dx)) {
 				dragging = false;
 				return;
 			}
-			if (LV_ABS(dx) < DRAG_COMMIT_PX || LV_ABS(dx) < 2 * LV_ABS(dy)) {
+			if (LV_ABS(dx) < DRAG_COMMIT_PX || LV_ABS(dx) <= LV_ABS(dy)) {
 				return;
 			}
 			drag_committed = true;
@@ -5093,7 +5334,8 @@ void player_init(gui_config_t *cfg) {
 	sheet_width = (int)cfg->screen_width;
 	lv_obj_set_size(player_screen, cfg->screen_width, cfg->screen_height);
 	lv_obj_set_style_bg_image_src(player_screen, &nowplaying_bg, 0);
-	lv_obj_set_style_bg_color(player_screen, lv_color_hex(0x0B0E14), 0);
+	lv_obj_set_style_bg_image_opa(player_screen, LV_OPA_COVER, 0);
+	lv_obj_set_style_bg_color(player_screen, lv_color_hex(0x000000), 0);
 	lv_obj_set_style_bg_opa(player_screen, LV_OPA_COVER, 0);
 	lv_obj_set_style_pad_all(player_screen, 0, 0);
 	lv_obj_set_style_border_width(player_screen, 0, 0);
@@ -5116,8 +5358,8 @@ void player_init(gui_config_t *cfg) {
 			cover_size = 64;
 	}
 
-	cover_box_w = 263;
-	cover_box_h = 241;
+	cover_box_w = 248;
+	cover_box_h = 248;
 	menu_height = (int)cfg->screen_height - 392;
 	backdrop_w = (int)cfg->screen_width;
 	backdrop_h = menu_height;
@@ -5132,75 +5374,83 @@ void player_init(gui_config_t *cfg) {
 	lv_obj_add_style(player_menu, &theme_style_panel, 0);
 	lv_obj_set_style_bg_opa(player_menu, LV_OPA_TRANSP, 0);
 	lv_obj_set_style_bg_image_src(player_menu, NULL, 0);
-	lv_obj_set_flex_flow(player_menu, LV_FLEX_FLOW_COLUMN);
-	lv_obj_set_flex_align(player_menu, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+	lv_obj_set_layout(player_menu, LV_LAYOUT_NONE);
 	lv_obj_set_style_border_width(player_menu, 0, 0);
 	lv_obj_set_style_radius(player_menu, 0, 0);
-	lv_obj_set_style_pad_hor(player_menu, cfg->padding, 0);
-	int spare = menu_height - PLAYER_MENU_REF_HEIGHT;
-	if (spare > 0) {
-		menu_pad_ver = PLAYER_MENU_PAD_VER + spare / 5;
-		menu_gap = PLAYER_MENU_GAP + spare / 5;
-	}
-	lv_obj_set_style_pad_ver(player_menu, menu_pad_ver, 0);
-	lv_obj_set_style_pad_gap(player_menu, menu_gap, 0);
+	lv_obj_set_style_pad_all(player_menu, 0, 0);
+	(void)menu_pad_ver;
+	(void)menu_gap;
 	lv_obj_set_scrollable(player_menu, false);
 
 	// Track info: the text on the left, the star and the format on the right.
 	lv_obj_t *song_info = lv_obj_create(player_menu);
-	lv_obj_set_size(song_info, lv_pct(100), LV_SIZE_CONTENT);
+	lv_obj_set_pos(song_info, 68, 60);
+	lv_obj_set_size(song_info, 344, 58);
 	lv_obj_set_style_bg_opa(song_info, 0, 0);
 	lv_obj_set_style_border_width(song_info, 0, 0);
 	lv_obj_set_style_radius(song_info, 0, 0);
 	lv_obj_set_style_pad_all(song_info, 0, 0);
-	lv_obj_set_style_pad_column(song_info, 10, 0);
-	lv_obj_set_flex_flow(song_info, LV_FLEX_FLOW_ROW);
-	lv_obj_set_flex_align(song_info, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+	lv_obj_set_layout(song_info, LV_LAYOUT_NONE);
 	lv_obj_set_scrollable(song_info, false);
-	// Every time the row is laid out (a new text size, the star shown or
-	// hidden, the row coming back from another arrangement) the title is lined
-	// up with the star again.
 	lv_obj_add_event_cb(song_info, song_info_layout_cb, LV_EVENT_LAYOUT_CHANGED, NULL);
 
 	lv_obj_t *song_text = lv_obj_create(song_info);
 	song_text_obj = song_text;
-	lv_obj_set_height(song_text, LV_SIZE_CONTENT);
-	lv_obj_set_flex_grow(song_text, 1);
+	lv_obj_set_pos(song_text, 0, 0);
+	lv_obj_set_size(song_text, 344, 58);
 	lv_obj_set_style_bg_opa(song_text, 0, 0);
 	lv_obj_set_style_border_width(song_text, 0, 0);
 	lv_obj_set_style_pad_all(song_text, 0, 0);
 	lv_obj_set_flex_flow(song_text, LV_FLEX_FLOW_COLUMN);
+	lv_obj_set_flex_align(song_text, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+	lv_obj_set_style_pad_row(song_text, 3, 0);
 	lv_obj_set_scrollable(song_text, false);
 
-	// Long titles scroll rather than end in an ellipsis: on a 480 px panel a
-	// good half of real album titles do not fit, and the tail is usually the
-	// part that tells them apart.
 	song_title_label = lv_label_create(song_text);
-	lv_label_set_text(song_title_label, tr("player_no_track_loaded"));
-	lv_obj_set_width(song_title_label, lv_pct(100));
+	lv_label_set_text(song_title_label, "");
+	lv_obj_set_size(song_title_label, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+	lv_obj_set_style_max_width(song_title_label, 344, 0);
 	lv_obj_add_style(song_title_label, &theme_style_text, 0);
-	lv_obj_set_style_text_font(song_title_label, &font_ui_26, 0);
+	lv_obj_set_style_text_font(song_title_label, &font_ui_22_bold, 0);
+	lv_obj_set_style_text_color(song_title_label, HUD_ACID_YELLOW, 0);
+	lv_obj_set_style_text_letter_space(song_title_label, 2, 0);
 	scrolltext_apply(song_title_label);
+	lv_obj_set_style_text_align(song_title_label, LV_TEXT_ALIGN_CENTER, 0);
+	hud_set_cyber_scroll(song_title_label, tr("player_no_track_loaded"), false);
 
-	// The artist line -- see refresh_now_playing().
 	song_artist_label = lv_label_create(song_text);
 	lv_label_set_text(song_artist_label, "");
-	lv_obj_set_width(song_artist_label, lv_pct(100));
+	lv_obj_set_size(song_artist_label, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+	lv_obj_set_style_max_width(song_artist_label, 344, 0);
 	lv_obj_add_style(song_artist_label, &theme_style_text_dim, 0);
-	lv_obj_set_style_text_font(song_artist_label, &font_ui_24, 0);
+	lv_obj_set_style_text_font(song_artist_label, &font_ui_16, 0);
+	lv_obj_set_style_text_color(song_artist_label, HUD_CYAN, 0);
+	lv_obj_set_style_text_letter_space(song_artist_label, 2, 0);
 	scrolltext_apply(song_artist_label);
+	lv_obj_set_style_text_align(song_artist_label, LV_TEXT_ALIGN_CENTER, 0);
+	lv_obj_set_hidden(song_artist_label, true);
 
-	// Right side: the favourite star over the stream format.
+	// Slim skewed box (screen y=590..607, safe inner x=112..368)
+	lv_obj_t *hud_details_row = lv_obj_create(player_menu);
+	lv_obj_set_pos(hud_details_row, 112, 196);
+	lv_obj_set_size(hud_details_row, 256, 22);
+	lv_obj_set_style_bg_opa(hud_details_row, 0, 0);
+	lv_obj_set_style_border_width(hud_details_row, 0, 0);
+	lv_obj_set_style_radius(hud_details_row, 0, 0);
+	lv_obj_set_style_pad_all(hud_details_row, 0, 0);
+	lv_obj_set_style_pad_column(hud_details_row, 0, 0);
+	lv_obj_set_flex_flow(hud_details_row, LV_FLEX_FLOW_ROW);
+	lv_obj_set_flex_align(hud_details_row, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+	lv_obj_set_scrollable(hud_details_row, false);
+
+	// Keep fav_btn globals valid but hidden so the HUD brackets stay clean
 	lv_obj_t *song_side = lv_obj_create(song_info);
 	song_side_obj = song_side;
 	lv_obj_set_size(song_side, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
 	lv_obj_set_style_bg_opa(song_side, 0, 0);
 	lv_obj_set_style_border_width(song_side, 0, 0);
 	lv_obj_set_style_pad_all(song_side, 0, 0);
-	lv_obj_set_style_pad_gap(song_side, 2, 0);
-	lv_obj_set_flex_flow(song_side, LV_FLEX_FLOW_COLUMN);
-	lv_obj_set_flex_align(song_side, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_CENTER);
-	lv_obj_set_scrollable(song_side, false);
+	lv_obj_set_hidden(song_side, true);
 
 	lv_obj_t *fav_btn = lv_btn_create(song_side);
 	fav_btn_obj = fav_btn;
@@ -5210,15 +5460,23 @@ void player_init(gui_config_t *cfg) {
 	lv_obj_set_style_shadow_width(fav_btn, 0, 0);
 	lv_obj_set_style_pad_all(fav_btn, 0, 0);
 	lv_obj_add_event_cb(fav_btn, fav_btn_event_cb, LV_EVENT_CLICKED, NULL);
+	lv_obj_set_hidden(fav_btn, true);
 
 	fav_btn_icon = lv_image_create(fav_btn);
 	lv_obj_center(fav_btn_icon);
 	update_fav_button();
 
-	format_label = lv_label_create(song_side);
+	format_label = lv_label_create(hud_details_row);
 	lv_label_set_text(format_label, "");
+	lv_obj_set_size(format_label, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+	lv_obj_set_style_max_width(format_label, 244, 0);
 	lv_obj_add_style(format_label, &theme_style_text_dim, 0);
-	lv_obj_set_style_text_font(format_label, &font_ui_18, 0);
+	lv_obj_set_style_text_font(format_label, &font_ui_14, 0);
+	lv_obj_set_style_text_color(format_label, HUD_CYAN, 0);
+	lv_obj_set_style_text_opa(format_label, LV_OPA_COVER, 0);
+	lv_obj_set_style_text_letter_space(format_label, 1, 0);
+	scrolltext_apply(format_label);
+	lv_obj_set_style_text_align(format_label, LV_TEXT_ALIGN_CENTER, 0);
 
 	// The shape of the track, and the slider laid over it that still does the
 	// seeking. Two things in the same place rather than one: drawing a
@@ -5250,27 +5508,25 @@ void player_init(gui_config_t *cfg) {
 
 	// Playback progress, drawn as described at PROGRESS_TRACK_HEIGHT.
 	progress_slider = lv_slider_create(player_menu);
-	lv_obj_set_width(progress_slider, lv_pct(100));
-	lv_obj_set_height(progress_slider, PROGRESS_TRACK_HEIGHT);
+	lv_obj_set_pos(progress_slider, 76, 128);
+	lv_obj_set_size(progress_slider, 328, 8);
 	lv_slider_set_range(progress_slider, 0, 1000);
 
 	lv_obj_set_style_radius(progress_slider, 0, LV_PART_MAIN);
-	lv_obj_set_style_bg_color(progress_slider, lv_color_hex(0x00F0FF), LV_PART_MAIN);
+	lv_obj_set_style_bg_color(progress_slider, HUD_CYAN, LV_PART_MAIN);
 	lv_obj_set_style_bg_opa(progress_slider, LV_OPA_30, LV_PART_MAIN);
 
 	lv_obj_set_style_radius(progress_slider, 0, LV_PART_INDICATOR);
-	lv_obj_set_style_bg_color(progress_slider, lv_color_hex(0xE6FF00), LV_PART_INDICATOR);
+	lv_obj_set_style_bg_color(progress_slider, HUD_ACID_YELLOW, LV_PART_INDICATOR);
+	lv_obj_set_style_bg_opa(progress_slider, LV_OPA_COVER, LV_PART_INDICATOR);
 
 	lv_obj_set_style_radius(progress_slider, 0, LV_PART_KNOB);
-	lv_obj_set_style_bg_color(progress_slider, lv_color_hex(0xE6FF00), LV_PART_KNOB);
-	lv_obj_set_style_border_color(progress_slider, lv_color_hex(0x00F0FF), LV_PART_KNOB);
+	lv_obj_set_style_bg_color(progress_slider, HUD_ACID_YELLOW, LV_PART_KNOB);
+	lv_obj_set_style_border_color(progress_slider, HUD_CYAN, LV_PART_KNOB);
 	lv_obj_set_style_border_opa(progress_slider, LV_OPA_COVER, LV_PART_KNOB);
-	lv_obj_set_style_border_width(progress_slider, PROGRESS_KNOB_RING, LV_PART_KNOB);
-	lv_obj_set_style_pad_all(progress_slider, PROGRESS_KNOB_GROW, LV_PART_KNOB);
-	lv_obj_set_style_shadow_width(progress_slider, 8, LV_PART_KNOB);
-	lv_obj_set_style_shadow_opa(progress_slider, LV_OPA_40, LV_PART_KNOB);
-	lv_obj_set_style_shadow_color(progress_slider, lv_color_black(), LV_PART_KNOB);
-	lv_obj_set_style_shadow_offset_y(progress_slider, 1, LV_PART_KNOB);
+	lv_obj_set_style_border_width(progress_slider, 2, LV_PART_KNOB);
+	lv_obj_set_style_pad_all(progress_slider, 4, LV_PART_KNOB);
+	lv_obj_set_style_shadow_width(progress_slider, 0, LV_PART_KNOB);
 
 	lv_obj_add_event_cb(progress_slider, progress_slider_event_cb, LV_EVENT_ALL, NULL);
 
@@ -5302,158 +5558,205 @@ void player_init(gui_config_t *cfg) {
 
 	lv_obj_t *below_slider_group = lv_obj_create(player_menu);
 	below_slider_obj = below_slider_group;
-	lv_obj_set_size(below_slider_group, lv_pct(100), LV_SIZE_CONTENT);
+	lv_obj_set_pos(below_slider_group, 68, 146);
+	lv_obj_set_size(below_slider_group, 344, 22);
 	lv_obj_set_style_bg_opa(below_slider_group, 0, 0);
 	lv_obj_set_style_border_width(below_slider_group, 0, 0);
 	lv_obj_set_style_radius(below_slider_group, 0, 0);
 	lv_obj_set_style_pad_all(below_slider_group, 0, 0);
 	lv_obj_set_scrollable(below_slider_group, false);
 
-	// Elapsed and total time, tucked under the two ends of the bar.
 	elapsed_label = lv_label_create(below_slider_group);
 	lv_label_set_text(elapsed_label, "0:00");
 	lv_obj_add_style(elapsed_label, &theme_style_text, 0);
-	lv_obj_set_style_text_font(elapsed_label, &font_ui_22, 0);
+	lv_obj_set_style_text_font(elapsed_label, &font_ui_18, 0);
+	lv_obj_set_style_text_color(elapsed_label, HUD_ACID_YELLOW, 0);
+	lv_obj_set_style_text_letter_space(elapsed_label, 1, 0);
 	lv_obj_set_align(elapsed_label, LV_ALIGN_LEFT_MID);
 
 	remaining_label = lv_label_create(below_slider_group);
 	lv_label_set_text(remaining_label, "0:00");
 	lv_obj_add_style(remaining_label, &theme_style_text, 0);
-	lv_obj_set_style_text_font(remaining_label, &font_ui_22, 0);
+	lv_obj_set_style_text_font(remaining_label, &font_ui_18, 0);
+	lv_obj_set_style_text_color(remaining_label, HUD_ACID_YELLOW, 0);
+	lv_obj_set_style_text_letter_space(remaining_label, 1, 0);
 	lv_obj_set_align(remaining_label, LV_ALIGN_RIGHT_MID);
 
-	// Between them, in the middle the two clocks left empty. Dimmer than they
-	// are: it is a bearing, not a reading.
 	queue_position_label = lv_label_create(below_slider_group);
 	lv_label_set_text(queue_position_label, "");
 	lv_obj_add_style(queue_position_label, &theme_style_text_dim, 0);
-	// A step below the clocks either side of it, as well as dimmer: it is a
-	// bearing and they are the reading, and at the same size the three read as
-	// one row of equals.
-	lv_obj_set_style_text_font(queue_position_label, &font_ui_18, 0);
+	lv_obj_set_style_text_font(queue_position_label, &font_ui_16, 0);
+	lv_obj_set_style_text_color(queue_position_label, HUD_ACID_YELLOW, 0);
+	lv_obj_set_style_text_opa(queue_position_label, LV_OPA_70, 0);
+	lv_obj_set_style_text_letter_space(queue_position_label, 1, 0);
 	lv_obj_set_align(queue_position_label, LV_ALIGN_CENTER);
+	lv_obj_set_hidden(queue_position_label, true);
 
 	// Transport: prev, play/pause, next -- with the repeat toggle parked on
 	// the left, out of the way of the transport controls.
 	lv_obj_t *player_controls_buttons = lv_obj_create(player_menu);
 	controls_row = player_controls_buttons;
-	lv_obj_set_size(player_controls_buttons, lv_pct(100), LV_SIZE_CONTENT);
+	lv_obj_set_pos(player_controls_buttons, 0, 256);
+	lv_obj_set_size(player_controls_buttons, 480, 124);
+	lv_obj_set_layout(player_controls_buttons, LV_LAYOUT_NONE);
 	lv_obj_set_style_bg_opa(player_controls_buttons, 0, 0);
 	lv_obj_set_style_border_width(player_controls_buttons, 0, 0);
 	lv_obj_set_style_radius(player_controls_buttons, 0, 0);
 	lv_obj_set_style_pad_all(player_controls_buttons, 0, 0);
-	lv_obj_set_flex_flow(player_controls_buttons, LV_FLEX_FLOW_ROW);
-	lv_obj_set_flex_align(player_controls_buttons, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-	// Lifted a touch off the screen edge.
-	lv_obj_set_style_translate_y(player_controls_buttons, -8, 0);
+	lv_obj_set_style_translate_y(player_controls_buttons, 0, 0);
+	lv_obj_set_clickable(player_controls_buttons, false);
+	lv_obj_set_scrollable(player_controls_buttons, false);
 
-	// The repeat/shuffle button, kept out of the flex row so the transport
-	// stays centred on the screen.
+	// Row 2 Left (screen y=723..753, x=58..162): Shuffle
+	lv_obj_t *shuffle_btn = lv_btn_create(player_controls_buttons);
+	shuffle_btn_obj = shuffle_btn;
+	lv_obj_set_pos(shuffle_btn, 58, 75);
+	lv_obj_set_size(shuffle_btn, 104, 30);
+	lv_obj_set_style_radius(shuffle_btn, 0, 0);
+	lv_obj_set_style_bg_opa(shuffle_btn, LV_OPA_TRANSP, 0);
+	lv_obj_set_style_bg_color(shuffle_btn, HUD_ACID_YELLOW, LV_STATE_PRESSED);
+	lv_obj_set_style_bg_opa(shuffle_btn, LV_OPA_20, LV_STATE_PRESSED);
+	lv_obj_set_style_border_width(shuffle_btn, 0, 0);
+	lv_obj_set_style_shadow_width(shuffle_btn, 0, 0);
+	lv_obj_set_style_pad_all(shuffle_btn, 0, 0);
+	lv_obj_add_event_cb(shuffle_btn, shuffle_btn_event_cb, LV_EVENT_CLICKED, NULL);
+	lv_obj_set_ext_click_area(shuffle_btn, 4);
+
+	shuffle_btn_icon = lv_image_create(shuffle_btn);
+	lv_image_set_src(shuffle_btn_icon, &icon_shuffle);
+	lv_image_set_scale(shuffle_btn_icon, 192);
+	lv_obj_center(shuffle_btn_icon);
+	update_shuffle_button();
+
+	// Row 2 Center (screen y=723..753, x=188..292): Repeat
 	lv_obj_t *repeat_btn = lv_btn_create(player_controls_buttons);
 	repeat_btn_obj = repeat_btn;
-	lv_obj_set_ignore_layout(repeat_btn, true);
-	lv_obj_set_size(repeat_btn, 56, 56);
-	lv_obj_set_style_bg_opa(repeat_btn, 0, 0);
+	lv_obj_set_pos(repeat_btn, 188, 75);
+	lv_obj_set_size(repeat_btn, 104, 30);
+	lv_obj_set_style_radius(repeat_btn, 0, 0);
+	lv_obj_set_style_bg_opa(repeat_btn, LV_OPA_TRANSP, 0);
+	lv_obj_set_style_bg_color(repeat_btn, HUD_ACID_YELLOW, LV_STATE_PRESSED);
+	lv_obj_set_style_bg_opa(repeat_btn, LV_OPA_20, LV_STATE_PRESSED);
+	lv_obj_set_style_border_width(repeat_btn, 0, 0);
 	lv_obj_set_style_shadow_width(repeat_btn, 0, 0);
+	lv_obj_set_style_pad_all(repeat_btn, 0, 0);
 	lv_obj_add_event_cb(repeat_btn, repeat_btn_event_cb, LV_EVENT_CLICKED, NULL);
-	lv_obj_align(repeat_btn, LV_ALIGN_LEFT_MID, 0, 0);
-	// The glyph stays 56 px; the area that takes the tap does not, out to the
-	// height of the row and short of the previous button.
-	lv_obj_set_ext_click_area(repeat_btn, CORNER_BTN_EXT_CLICK);
+	lv_obj_set_ext_click_area(repeat_btn, 4);
 
 	repeat_btn_icon = lv_image_create(repeat_btn);
+	lv_image_set_scale(repeat_btn_icon, 192);
 	lv_obj_center(repeat_btn_icon);
-	update_repeat_button(); // the icon for the mode already in force
+	update_repeat_button();
 
-	// The playback-speed gauge, in exactly the same corner: on a book the
-	// repeat mode is meaningless and the speed is the thing worth reaching,
-	// so one hides and the other appears in its place.
+	// Audiobook speed button shares Row 2 Left when active
 	lv_obj_t *speed_btn = lv_btn_create(player_controls_buttons);
 	speed_btn_obj = speed_btn;
-	lv_obj_set_ignore_layout(speed_btn, true);
-	lv_obj_set_size(speed_btn, 56, 56);
-	lv_obj_set_style_bg_opa(speed_btn, 0, 0);
+	lv_obj_set_pos(speed_btn, 58, 75);
+	lv_obj_set_size(speed_btn, 104, 30);
+	lv_obj_set_style_radius(speed_btn, 0, 0);
+	lv_obj_set_style_bg_opa(speed_btn, LV_OPA_TRANSP, 0);
+	lv_obj_set_style_border_width(speed_btn, 0, 0);
 	lv_obj_set_style_shadow_width(speed_btn, 0, 0);
+	lv_obj_set_style_pad_all(speed_btn, 0, 0);
 	lv_obj_add_event_cb(speed_btn, speed_btn_event_cb, LV_EVENT_CLICKED, NULL);
-	lv_obj_align(speed_btn, LV_ALIGN_LEFT_MID, 0, 0);
-	lv_obj_set_ext_click_area(speed_btn, CORNER_BTN_EXT_CLICK);
+	lv_obj_set_ext_click_area(speed_btn, 4);
 	lv_obj_set_hidden(speed_btn, true);
 
 	speed_btn_icon = lv_image_create(speed_btn);
 	lv_image_set_src(speed_btn_icon, &icon_play_speed);
 	lv_obj_add_style(speed_btn_icon, &theme_style_icon, 0);
+	lv_obj_set_style_image_recolor(speed_btn_icon, HUD_ACID_YELLOW, 0);
+	lv_obj_set_style_image_recolor_opa(speed_btn_icon, LV_OPA_COVER, 0);
+	lv_image_set_scale(speed_btn_icon, 192);
 	lv_obj_center(speed_btn_icon);
 	update_speed_button();
 
-	// The overflow menu, mirroring the repeat button on the right: queue and
-	// details in an iOS-style popover next to the button.
+	// Row 2 Right (screen y=723..753, x=318..422): Vertical dots options
 	lv_obj_t *more_btn = lv_btn_create(player_controls_buttons);
 	more_btn_obj = more_btn;
-	lv_obj_set_ignore_layout(more_btn, true);
-	lv_obj_set_size(more_btn, 56, 56);
-	lv_obj_set_style_bg_opa(more_btn, 0, 0);
+	lv_obj_set_pos(more_btn, 318, 75);
+	lv_obj_set_size(more_btn, 104, 30);
+	lv_obj_set_style_radius(more_btn, 0, 0);
+	lv_obj_set_style_bg_opa(more_btn, LV_OPA_TRANSP, 0);
+	lv_obj_set_style_bg_color(more_btn, HUD_ACID_YELLOW, LV_STATE_PRESSED);
+	lv_obj_set_style_bg_opa(more_btn, LV_OPA_20, LV_STATE_PRESSED);
+	lv_obj_set_style_border_width(more_btn, 0, 0);
 	lv_obj_set_style_shadow_width(more_btn, 0, 0);
+	lv_obj_set_style_pad_all(more_btn, 0, 0);
 	lv_obj_add_event_cb(more_btn, more_btn_event_cb, LV_EVENT_CLICKED, NULL);
-	lv_obj_align(more_btn, LV_ALIGN_RIGHT_MID, 0, 0);
-	lv_obj_set_ext_click_area(more_btn, CORNER_BTN_EXT_CLICK);
+	lv_obj_set_ext_click_area(more_btn, 4);
 
 	lv_obj_t *more_icon = lv_image_create(more_btn);
 	more_btn_icon = more_icon;
 	lv_image_set_src(more_icon, &icon_ellipsis_vertical);
 	lv_obj_add_style(more_icon, &theme_style_icon, 0);
-	lv_obj_set_style_image_recolor(more_icon, lv_color_make(150, 150, 150), 0);
+	lv_obj_set_style_image_recolor(more_icon, HUD_ACID_YELLOW, 0);
 	lv_obj_set_style_image_recolor_opa(more_icon, LV_OPA_COVER, 0);
+	lv_image_set_scale(more_icon, 192);
 	lv_obj_center(more_icon);
 
-	// No button chrome on prev/next: they sit on top of the blurred artwork,
-	// and plain glyphs read better there than filled boxes.
+	// Row 1 Left (screen y=656..702, x=58..162): Backward
 	lv_obj_t *prev_btn = lv_btn_create(player_controls_buttons);
 	prev_btn_obj = prev_btn;
-	lv_obj_set_size(prev_btn, 72, 60);
+	lv_obj_set_pos(prev_btn, 58, 8);
+	lv_obj_set_size(prev_btn, 104, 46);
 	lv_obj_set_style_radius(prev_btn, 0, 0);
-	lv_obj_set_style_bg_color(prev_btn, lv_color_hex(0x0B0E14), 0);
-	lv_obj_set_style_bg_opa(prev_btn, LV_OPA_80, 0);
-	lv_obj_set_style_border_width(prev_btn, 2, 0);
-	lv_obj_set_style_border_color(prev_btn, lv_color_hex(0x00F0FF), 0);
+	lv_obj_set_style_bg_opa(prev_btn, LV_OPA_TRANSP, 0);
+	lv_obj_set_style_bg_color(prev_btn, HUD_ACID_YELLOW, LV_STATE_PRESSED);
+	lv_obj_set_style_bg_opa(prev_btn, LV_OPA_20, LV_STATE_PRESSED);
+	lv_obj_set_style_border_width(prev_btn, 0, 0);
 	lv_obj_set_style_shadow_width(prev_btn, 0, 0);
+	lv_obj_set_style_pad_all(prev_btn, 0, 0);
+	lv_obj_set_ext_click_area(prev_btn, 4);
+
 	prev_icon = lv_image_create(prev_btn);
 	lv_image_set_src(prev_icon, &icon_skip_back);
 	lv_obj_add_style(prev_icon, &theme_style_icon, 0);
+	lv_obj_set_style_image_recolor(prev_icon, HUD_ACID_YELLOW, 0);
+	lv_obj_set_style_image_recolor_opa(prev_icon, LV_OPA_COVER, 0);
 	lv_obj_center(prev_icon);
-
 	lv_obj_add_event_cb(prev_btn, prev_btn_event_cb, LV_EVENT_CLICKED, NULL);
-	lv_obj_set_style_opa(prev_btn, LV_OPA_40, LV_STATE_DISABLED); // see apply_connecting()
+	lv_obj_set_style_opa(prev_btn, LV_OPA_40, LV_STATE_DISABLED);
 
-	// Play/pause: a white disc, with the glyph carrying the colour.
+	// Row 1 Center (screen y=656..702, x=188..292): Play/Pause (inside yellow HUD frame)
 	play_btn = lv_btn_create(player_controls_buttons);
-	lv_obj_set_size(play_btn, 84, 68);
+	lv_obj_set_pos(play_btn, 188, 8);
+	lv_obj_set_size(play_btn, 104, 46);
 	lv_obj_set_style_radius(play_btn, 0, 0);
-	lv_obj_set_style_bg_color(play_btn, lv_color_hex(0xE6FF00), 0); // repainted by set_over_cover
-	lv_obj_set_style_bg_opa(play_btn, LV_OPA_COVER, 0);
-	lv_obj_set_style_border_width(play_btn, 2, 0);
-	lv_obj_set_style_border_color(play_btn, lv_color_hex(0x00F0FF), 0);
+	lv_obj_set_style_bg_opa(play_btn, LV_OPA_TRANSP, 0);
+	lv_obj_set_style_bg_color(play_btn, HUD_ACID_YELLOW, LV_STATE_PRESSED);
+	lv_obj_set_style_bg_opa(play_btn, LV_OPA_20, LV_STATE_PRESSED);
+	lv_obj_set_style_border_width(play_btn, 0, 0);
 	lv_obj_set_style_shadow_width(play_btn, 0, 0);
+	lv_obj_set_style_pad_all(play_btn, 0, 0);
+	lv_obj_set_ext_click_area(play_btn, 4);
 	lv_obj_add_event_cb(play_btn, play_btn_event_cb, LV_EVENT_CLICKED, NULL);
 	lv_obj_set_style_opa(play_btn, LV_OPA_40, LV_STATE_DISABLED);
 
 	play_btn_icon = lv_image_create(play_btn);
 	lv_obj_center(play_btn_icon);
-	apply_playback_status(AUDIO_STATUS_STOPPED); // start on the play glyph
+	apply_playback_status(AUDIO_STATUS_STOPPED);
 
+	// Row 1 Right (screen y=656..702, x=318..422): Forward
 	lv_obj_t *next_btn = lv_btn_create(player_controls_buttons);
 	next_btn_obj = next_btn;
-	lv_obj_set_size(next_btn, 72, 60);
+	lv_obj_set_pos(next_btn, 318, 8);
+	lv_obj_set_size(next_btn, 104, 46);
 	lv_obj_set_style_radius(next_btn, 0, 0);
-	lv_obj_set_style_bg_color(next_btn, lv_color_hex(0x0B0E14), 0);
-	lv_obj_set_style_bg_opa(next_btn, LV_OPA_80, 0);
-	lv_obj_set_style_border_width(next_btn, 2, 0);
-	lv_obj_set_style_border_color(next_btn, lv_color_hex(0x00F0FF), 0);
+	lv_obj_set_style_bg_opa(next_btn, LV_OPA_TRANSP, 0);
+	lv_obj_set_style_bg_color(next_btn, HUD_ACID_YELLOW, LV_STATE_PRESSED);
+	lv_obj_set_style_bg_opa(next_btn, LV_OPA_20, LV_STATE_PRESSED);
+	lv_obj_set_style_border_width(next_btn, 0, 0);
 	lv_obj_set_style_shadow_width(next_btn, 0, 0);
+	lv_obj_set_style_pad_all(next_btn, 0, 0);
+	lv_obj_set_ext_click_area(next_btn, 4);
+
 	next_icon = lv_image_create(next_btn);
 	lv_image_set_src(next_icon, &icon_skip_forward);
 	lv_obj_add_style(next_icon, &theme_style_icon, 0);
+	lv_obj_set_style_image_recolor(next_icon, HUD_ACID_YELLOW, 0);
+	lv_obj_set_style_image_recolor_opa(next_icon, LV_OPA_COVER, 0);
 	lv_obj_center(next_icon);
-
 	lv_obj_add_event_cb(next_btn, next_btn_event_cb, LV_EVENT_CLICKED, NULL);
 	lv_obj_set_style_opa(next_btn, LV_OPA_40, LV_STATE_DISABLED);
 
@@ -5468,8 +5771,10 @@ void player_init(gui_config_t *cfg) {
 	// taller shape of the track can reach: presses there go to the slider.
 	lv_obj_set_adv_hittest(cover_panel, true);
 	lv_obj_add_event_cb(cover_panel, cover_panel_hit_test_cb, LV_EVENT_HIT_TEST, NULL);
-	lv_obj_set_size(cover_panel, 263, 241);
-	lv_obj_set_pos(cover_panel, 108, 119);
+	lv_obj_set_size(cover_panel, 248, 248);
+	lv_obj_set_pos(cover_panel, 116, 136);
+	lv_obj_set_scrollable(cover_panel, false);
+	lv_obj_set_style_clip_corner(cover_panel, true, 0);
 	lv_obj_set_style_bg_color(cover_panel, lv_color_hex(0x0B0E14), 0);
 	lv_obj_set_style_border_width(cover_panel, 0, 0);
 	lv_obj_set_style_radius(cover_panel, 0, 0);

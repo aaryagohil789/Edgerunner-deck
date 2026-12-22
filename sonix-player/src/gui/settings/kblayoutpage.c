@@ -28,7 +28,7 @@ lv_obj_t *kblayoutpage_screen;
 #define ROW_HEIGHT 72
 #define ROW_GAP 8
 #define ROW_PITCH (ROW_HEIGHT + ROW_GAP)
-#define ROW_RADIUS 12
+#define ROW_RADIUS 2
 #define HEADING_H 40
 #define GRIP_SIZE 64
 
@@ -110,7 +110,7 @@ static void refresh(void) {
 		// the accent is what says so -- without it the order of the list would
 		// look like a preference rather than a decision.
 		bool is_default = i == 0;
-		lv_obj_set_style_text_color(entries[i].name, is_default ? theme()->accent : theme()->text_primary, 0);
+		lv_obj_set_style_text_color(entries[i].name, lv_color_hex(0x00F0FF), 0);
 	}
 
 	lv_obj_set_y(others_heading, others_heading_y());
@@ -218,7 +218,7 @@ static void drag_cb(lv_event_t *e) {
 		lv_obj_add_style(drag_ghost, &theme_style_card, 0);
 		lv_obj_set_style_radius(drag_ghost, ROW_RADIUS, 0);
 		lv_obj_set_style_border_width(drag_ghost, 2, 0);
-		lv_obj_set_style_border_color(drag_ghost, theme()->accent, 0);
+		lv_obj_set_style_border_color(drag_ghost, lv_color_hex(0xFCEE0A), 0);
 		lv_obj_set_style_shadow_width(drag_ghost, 0, 0);
 		lv_obj_set_style_pad_hor(drag_ghost, 20, 0);
 		lv_obj_set_scrollable(drag_ghost, false);
@@ -226,6 +226,7 @@ static void drag_cb(lv_event_t *e) {
 		lv_obj_t *label = lv_label_create(drag_ghost);
 		lv_label_set_text(label, kblayout_name(drag_layout));
 		lv_obj_add_style(label, &theme_style_text, 0);
+	lv_obj_set_style_text_color(label, lv_color_hex(0x00F0FF), 0);
 		lv_obj_set_style_text_font(label, &font_ui_24, 0);
 		lv_obj_align(label, LV_ALIGN_LEFT_MID, 0, 0);
 
@@ -270,6 +271,7 @@ static lv_obj_t *make_heading(lv_obj_t *parent, const char *tag, int y) {
 	lv_obj_t *label = lv_label_create(parent);
 	lv_label_set_text(label, tr(tag));
 	lv_obj_add_style(label, &theme_style_text_dim, 0);
+	lv_obj_set_style_text_color(label, lv_color_hex(0xFF003C), 0);
 	lv_obj_set_style_text_font(label, &font_ui_22, 0);
 	lv_obj_set_pos(label, 4, y + 10);
 	return label;
@@ -282,7 +284,7 @@ void kblayoutpage_init(gui_config_t *cfg) {
 	lv_obj_t *container = settingsrow_page(kblayoutpage_screen, cfg, "keyboard_layout");
 	page = container;
 
-	int width = cfg->screen_width - 2 * cfg->padding;
+	int width = 384 - 2 * cfg->padding;
 
 	body = lv_obj_create(container);
 	lv_obj_set_width(body, width);
@@ -301,7 +303,11 @@ void kblayoutpage_init(gui_config_t *cfg) {
 		lv_obj_set_x(row, 0);
 		lv_obj_add_style(row, &theme_style_card, 0);
 		lv_obj_set_style_radius(row, ROW_RADIUS, 0);
-		lv_obj_set_style_border_width(row, 0, 0);
+		lv_obj_set_style_bg_color(row, lv_color_hex(0x00F0FF), 0);
+		lv_obj_set_style_bg_opa(row, LV_OPA_10, 0);
+		lv_obj_set_style_border_color(row, lv_color_hex(0x00F0FF), 0);
+		lv_obj_set_style_border_opa(row, LV_OPA_50, 0);
+		lv_obj_set_style_border_width(row, 1, 0);
 		lv_obj_set_style_shadow_width(row, 0, 0);
 		lv_obj_set_style_pad_hor(row, 20, 0);
 		lv_obj_set_scrollable(row, false);
@@ -332,6 +338,7 @@ void kblayoutpage_init(gui_config_t *cfg) {
 		lv_image_set_src(grip_icon, &icon_grip);
 		lv_obj_add_style(grip_icon, &theme_style_icon, 0);
 		lv_obj_set_style_image_recolor_opa(grip_icon, LV_OPA_COVER, 0);
+	lv_obj_set_style_image_recolor(grip_icon, lv_color_hex(0xFCEE0A), 0);
 		lv_obj_center(grip_icon);
 
 		lv_obj_add_event_cb(entries[i].grip, drag_cb, LV_EVENT_PRESSED, NULL);

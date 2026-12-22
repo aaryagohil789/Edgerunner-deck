@@ -60,8 +60,19 @@ static void refresh_filter_checks(void) {
 	int active = (int)config_get_int("audio", "dac_filter", 0);
 	for (int i = 0; i < 4; i++) {
 		if (filter_checks[i]) {
-			lv_label_set_text(filter_checks[i], i == active ? "\xE2\x9C\x93" : "");
-			lv_obj_set_style_text_color(filter_checks[i], theme()->accent, 0);
+			bool on = (i == active);
+			lv_label_set_text(filter_checks[i], on ? "\xE2\x9C\x93" : "");
+			lv_obj_set_style_text_color(filter_checks[i], lv_color_hex(0xFCEE0A), 0);
+			lv_obj_t *row = lv_obj_get_parent(filter_checks[i]);
+			if (row) {
+				lv_obj_set_style_border_width(row, on ? 2 : 1, 0);
+				lv_obj_set_style_border_color(row, on ? lv_color_hex(0xFCEE0A) : lv_color_hex(0x00F0FF), 0);
+				lv_obj_set_style_border_opa(row, on ? LV_OPA_COVER : LV_OPA_40, 0);
+				lv_obj_t *lbl = lv_obj_get_child(row, 0);
+				if (lbl && lbl != filter_checks[i]) {
+					lv_obj_set_style_text_color(lbl, on ? lv_color_hex(0xFCEE0A) : lv_color_hex(0x00F0FF), 0);
+				}
+			}
 		}
 	}
 }
@@ -80,8 +91,17 @@ static void build_filter_page(gui_config_t *cfg) {
 	lv_obj_t *container = settingsrow_page(dacfilter_screen, cfg, "musicsettings_filters");
 
 	for (int i = 0; i < 4; i++) {
-		settingsrow_add(container, FILTER_NAMES[i], &filter_checks[i], filter_row_cb, (void *)(intptr_t)i);
+		lv_obj_t *row = settingsrow_add(container, FILTER_NAMES[i], &filter_checks[i], filter_row_cb, (void *)(intptr_t)i);
 		lv_obj_set_style_text_font(filter_checks[i], &font_ui_26, 0);
+		lv_obj_set_style_pad_right(filter_checks[i], 4, 0);
+		if (row) {
+			lv_obj_t *lbl = lv_obj_get_child(row, 0);
+			if (lbl && lbl != filter_checks[i]) {
+				lv_obj_set_style_text_font(lbl, &font_ui_18, 0);
+				lv_label_set_long_mode(lbl, LV_LABEL_LONG_WRAP);
+				lv_obj_set_width(lbl, lv_pct(84));
+			}
+		}
 	}
 
 	// An explanatory note: DAC filters mean nothing to most listeners.
@@ -89,6 +109,7 @@ static void build_filter_page(gui_config_t *cfg) {
 	lv_label_set_long_mode(note, LV_LABEL_LONG_WRAP);
 	lv_obj_set_width(note, lv_pct(100));
 	lv_obj_add_style(note, &theme_style_text_dim, 0);
+	lv_obj_set_style_text_color(note, lv_color_hex(0xFF003C), 0);
 	lv_obj_set_style_text_font(note, &font_ui_22, 0);
 	lv_label_set_text(note, tr(alsa_board_is_cs43131() ? "musicsettings_filter_note_cs43131" : "musicsettings_filter_note"));
 
@@ -316,6 +337,7 @@ static void build_fade_page(gui_config_t *cfg) {
 	lv_label_set_long_mode(note, LV_LABEL_LONG_WRAP);
 	lv_obj_set_width(note, lv_pct(100));
 	lv_obj_add_style(note, &theme_style_text_dim, 0);
+	lv_obj_set_style_text_color(note, lv_color_hex(0xFF003C), 0);
 	lv_obj_set_style_text_font(note, &font_ui_22, 0);
 	lv_label_set_text(note, tr("musicsettings_fade_note"));
 
@@ -375,6 +397,10 @@ static void build_soundfield_page(gui_config_t *cfg) {
 	soundfield_card = settingsrow_toggle_slider(container, "musicsettings_soundfield", SOUNDFIELD_STEPS, &soundfield_switch,
 											   &soundfield_value, &soundfield_slider, soundfield_toggle_cb,
 											   soundfield_slider_cb);
+	if (soundfield_value) {
+		lv_obj_set_width(soundfield_value, LV_SIZE_CONTENT);
+		lv_label_set_long_mode(soundfield_value, LV_LABEL_LONG_CLIP);
+	}
 	lv_slider_set_value(soundfield_slider,
 						(soundfield_get_width() - SOUNDFIELD_WIDTH_MIN) / SOUNDFIELD_WIDTH_STEP, LV_ANIM_OFF);
 
@@ -382,6 +408,7 @@ static void build_soundfield_page(gui_config_t *cfg) {
 	lv_label_set_long_mode(note, LV_LABEL_LONG_WRAP);
 	lv_obj_set_width(note, lv_pct(100));
 	lv_obj_add_style(note, &theme_style_text_dim, 0);
+	lv_obj_set_style_text_color(note, lv_color_hex(0xFF003C), 0);
 	lv_obj_set_style_text_font(note, &font_ui_22, 0);
 	lv_label_set_text(note, tr("musicsettings_soundstage_note"));
 
@@ -479,7 +506,15 @@ static void build_crossfeed_page(gui_config_t *cfg) {
 	lv_obj_t *container = settingsrow_page(crossfeed_screen, cfg, "musicsettings_crossfeed");
 
 	settingsrow_title_corner_slots(settingsrow_page_title(crossfeed_screen), cfg, 1);
-	corner_button(crossfeed_screen, cfg, 0, &icon_reset, crossfeed_reset_cb, NULL);
+	lv_obj_t *crossfeed_reset_btn = corner_button(crossfeed_screen, cfg, 0, &icon_reset, crossfeed_reset_cb, NULL);
+	if (crossfeed_reset_btn) {
+		lv_obj_align(crossfeed_reset_btn, LV_ALIGN_TOP_RIGHT, -38, 60);
+		lv_obj_t *rst_icon = lv_obj_get_child(crossfeed_reset_btn, 0);
+		if (rst_icon) {
+			lv_obj_set_style_image_recolor(rst_icon, lv_color_hex(0xFF003C), 0);
+			lv_obj_set_style_image_recolor_opa(rst_icon, LV_OPA_COVER, 0);
+		}
+	}
 
 	crossfeed_card =
 		settingsrow_toggle_slider(container, "musicsettings_amount", CROSSFEED_LEVEL_STEPS, &crossfeed_switch,
@@ -572,6 +607,7 @@ static void build_balance_page(gui_config_t *cfg) {
 	lv_label_set_long_mode(note, LV_LABEL_LONG_WRAP);
 	lv_obj_set_width(note, lv_pct(100));
 	lv_obj_add_style(note, &theme_style_text_dim, 0);
+	lv_obj_set_style_text_color(note, lv_color_hex(0xFF003C), 0);
 	lv_obj_set_style_text_font(note, &font_ui_22, 0);
 	lv_label_set_text(note, tr("musicsettings_balance_note"));
 
@@ -678,6 +714,7 @@ static void build_volume_limit_page(gui_config_t *cfg) {
 	lv_label_set_long_mode(note, LV_LABEL_LONG_WRAP);
 	lv_obj_set_width(note, lv_pct(100));
 	lv_obj_add_style(note, &theme_style_text_dim, 0);
+	lv_obj_set_style_text_color(note, lv_color_hex(0xFF003C), 0);
 	lv_obj_set_style_text_font(note, &font_ui_22, 0);
 	lv_label_set_text(note, tr("musicsettings_volume_limit_note"));
 
@@ -813,12 +850,14 @@ static lv_obj_t *corner_button(lv_obj_t *screen, gui_config_t *cfg, int slot, co
 	lv_obj_set_style_border_width(button, 0, 0);
 	lv_obj_set_style_shadow_width(button, 0, 0);
 	lv_obj_set_style_pad_all(button, 0, 0);
-	lv_obj_align(button, LV_ALIGN_TOP_RIGHT, -cfg->padding - slot * (56 + 6), cfg->padding + cfg->top_bar_height);
+	lv_obj_align(button, LV_ALIGN_TOP_RIGHT, -38 - slot * (56 + 6), 60);
 	lv_obj_add_event_cb(button, cb, LV_EVENT_CLICKED, user);
 
 	lv_obj_t *icon = lv_image_create(button);
 	lv_image_set_src(icon, glyph);
 	lv_obj_add_style(icon, &theme_style_icon, 0);
+	lv_obj_set_style_image_recolor(icon, lv_color_hex(0xFF003C), 0);
+	lv_obj_set_style_image_recolor_opa(icon, LV_OPA_COVER, 0);
 	lv_obj_center(icon);
 
 	return button;
@@ -855,6 +894,7 @@ static void refresh_mseb_sliders_values(void) {
 		lv_slider_set_range(mseb_sliders[i], -range, range);
 		lv_slider_set_value(mseb_sliders[i], mseb_get_value(i), LV_ANIM_OFF);
 		lv_label_set_text_fmt(mseb_values[i], "%+d", mseb_get_value(i));
+		lv_obj_set_style_text_color(mseb_values[i], lv_color_hex(0xFF003C), 0);
 	}
 }
 
@@ -889,6 +929,7 @@ static void build_mseb_page(gui_config_t *cfg) {
 		mseb_values[i] = lv_label_create(card);
 		lv_label_set_text_fmt(mseb_values[i], "%+d", mseb_get_value(i));
 		lv_obj_add_style(mseb_values[i], &theme_style_text_dim, 0);
+		lv_obj_set_style_text_color(mseb_values[i], lv_color_hex(0xFF003C), 0);
 		lv_obj_set_style_text_font(mseb_values[i], &font_ui_22, 0);
 		lv_obj_align(mseb_values[i], LV_ALIGN_TOP_RIGHT, 0, 0);
 
@@ -904,14 +945,17 @@ static void build_mseb_page(gui_config_t *cfg) {
 		lv_slider_set_mode(slider, LV_SLIDER_MODE_SYMMETRICAL);
 		lv_slider_set_value(slider, mseb_get_value(i), LV_ANIM_OFF);
 
-		lv_obj_set_style_radius(slider, LV_RADIUS_CIRCLE, LV_PART_MAIN);
-		lv_obj_set_style_bg_color(slider, theme()->text_secondary, LV_PART_MAIN);
-		lv_obj_set_style_bg_opa(slider, LV_OPA_40, LV_PART_MAIN);
-		lv_obj_set_style_radius(slider, LV_RADIUS_CIRCLE, LV_PART_INDICATOR);
-		lv_obj_set_style_bg_color(slider, theme()->accent, LV_PART_INDICATOR);
-		lv_obj_set_style_radius(slider, LV_RADIUS_CIRCLE, LV_PART_KNOB);
-		lv_obj_set_style_bg_color(slider, lv_color_white(), LV_PART_KNOB);
-		theme_apply_slider_knob(slider);
+		lv_obj_set_style_radius(slider, 1, LV_PART_MAIN);
+		lv_obj_set_style_bg_color(slider, lv_color_hex(0x00F0FF), LV_PART_MAIN);
+		lv_obj_set_style_bg_opa(slider, LV_OPA_20, LV_PART_MAIN);
+		lv_obj_set_style_radius(slider, 1, LV_PART_INDICATOR);
+		lv_obj_set_style_bg_color(slider, lv_color_hex(0x00F0FF), LV_PART_INDICATOR);
+		lv_obj_set_style_bg_opa(slider, LV_OPA_COVER, LV_PART_INDICATOR);
+		lv_obj_set_style_radius(slider, 2, LV_PART_KNOB);
+		lv_obj_set_style_bg_color(slider, lv_color_hex(0x00F0FF), LV_PART_KNOB);
+		lv_obj_set_style_bg_opa(slider, LV_OPA_COVER, LV_PART_KNOB);
+		lv_obj_set_style_border_color(slider, lv_color_hex(0xFCEE0A), LV_PART_KNOB);
+		lv_obj_set_style_border_width(slider, 2, LV_PART_KNOB);
 		lv_obj_set_style_pad_all(slider, 7, LV_PART_KNOB);
 		lv_obj_set_style_shadow_width(slider, 6, LV_PART_KNOB);
 		lv_obj_set_style_shadow_opa(slider, LV_OPA_30, LV_PART_KNOB);
@@ -1117,6 +1161,7 @@ static lv_obj_t *option_note(lv_obj_t *parent, const char *text) {
 	lv_label_set_long_mode(note, LV_LABEL_LONG_WRAP);
 	lv_obj_set_width(note, lv_pct(100));
 	lv_obj_add_style(note, &theme_style_text_dim, 0);
+	lv_obj_set_style_text_color(note, lv_color_hex(0xFF003C), 0);
 	lv_obj_set_style_text_font(note, &font_ui_22, 0);
 	lv_label_set_text(note, tr(text));
 	return note;
@@ -1925,8 +1970,15 @@ void musicsettings_init(gui_config_t *cfg) {
 	build_playback_page(cfg);
 	settingsrow_add(container, "musicsettings_playback_queue", NULL, switch_screen_cb, playback_screen);
 
-	build_fade_page(cfg);
-	fade_row = settingsrow_add(container, "musicsettings_crossfade_gapless", NULL, switch_screen_cb, fade_screen);
+	settingsrow_toggle(container, "musicsettings_gapless_playback", &gapless_switch, gapless_toggle_cb);
+	if (musicsettings_gapless_enabled()) {
+		lv_obj_add_state(gapless_switch, LV_STATE_CHECKED);
+	}
+	fade_card = settingsrow_toggle_slider(container, "fade", FADE_STEPS, &fade_switch, &fade_value,
+					      &fade_slider, fade_toggle_cb, fade_slider_cb);
+	lv_slider_set_value(fade_slider, fade_seconds_setting() - FADE_MIN_SECONDS, LV_ANIM_OFF);
+	fade_refresh_labels();
+	fade_row = NULL;
 
 	settingsrow_heading(container, "musicsettings_section_sound");
 	// First: while it is on, nothing under it acts on the sound.

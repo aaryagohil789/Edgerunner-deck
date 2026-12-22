@@ -1,7 +1,10 @@
 #include "gridpage.h"
-#include "cyberpunk_bg.h"
+#include "src/gui/shell/scrolltext.h"
+#include "src/gui/shell/cyberpunk_bgs.h"
+#include "src/gui/shell/tile_frames.h"
 
 #include <stdlib.h>
+#include <string.h>
 
 #include "lvgl/lvgl.h"
 
@@ -19,6 +22,8 @@
 #define GRID_GAP 14
 #define TILE_RADIUS 12 // Adwaita card radius
 
+static const char *tile_display_label(const char *key);
+
 static void unavailable_cb(lv_event_t *e) {
 	if (player_sheet_drag_active() || switcher_back_drag_active() || coverflow_drag_active() || pulldown_active()) {
 		return; // this was a swipe across the tile, not a tap on it
@@ -29,7 +34,7 @@ static void unavailable_cb(lv_event_t *e) {
 
 	// tr() on the way in as well: what is stored on the tile is the tag, and
 	// the message has to name the tile the way the tile does.
-	lv_snprintf(message, sizeof(message), tr("grid_not_yet_available"), tr(label));
+	lv_snprintf(message, sizeof(message), tr("grid_not_yet_available"), tile_display_label(label));
 	gui_notify_popup(message);
 }
 
@@ -46,6 +51,20 @@ static void action_cb(lv_event_t *e) {
 #define TILE_ICON_CHILD 0
 #define TILE_LABEL_CHILD 1
 
+
+static const char *tile_display_label(const char *key) {
+	if (!key) {
+		return "";
+	}
+	if (strcmp(key, "file_explorer") == 0) {
+		return "Files";
+	}
+	if (strcmp(key, "applemusic") == 0) {
+		return "Apple Music";
+	}
+	return tr(key);
+}
+
 void gridpage_set_tile(lv_obj_t *grid, int index, const lv_image_dsc_t *icon, const char *label) {
 	if (!grid || index < 0 || index >= (int)lv_obj_get_child_count(grid)) {
 		return;
@@ -58,42 +77,96 @@ void gridpage_set_tile(lv_obj_t *grid, int index, const lv_image_dsc_t *icon, co
 		lv_image_set_src(lv_obj_get_child(tile, TILE_ICON_CHILD), icon);
 	}
 	if (label) {
-		lv_label_set_text(lv_obj_get_child(tile, TILE_LABEL_CHILD), tr(label));
+		lv_obj_t *lbl = lv_obj_get_child(tile, TILE_LABEL_CHILD);
+		if (((uintptr_t)lv_obj_get_user_data(grid) & 2u) != 0) {
+			lv_label_set_text(lbl, tile_display_label(label));
+		} else {
+			scrolltext_set(lbl, tile_display_label(label));
+		}
 	}
 }
 
-static void add_tile(lv_obj_t *grid, const grid_entry_t *entry, int width, int height) {
+
+static void tile_highlight_cb(lv_event_t *e) {
+	lv_obj_t *tile = lv_event_get_target(e);
+	bool keep_icon_colors = ((uintptr_t)lv_obj_get_user_data(tile) == 1);
+	lv_event_code_t code = lv_event_get_code(e);
+	bool active = (code == LV_EVENT_PRESSED || code == LV_EVENT_PRESSING || code == LV_EVENT_FOCUSED);
+	if (code == LV_EVENT_RELEASED || code == LV_EVENT_PRESS_LOST || code == LV_EVENT_DEFOCUSED) {
+		active = lv_obj_has_state(tile, LV_STATE_FOCUS_KEY);
+	}
+	lv_color_t tint = active ? lv_color_hex(0xFCEE0A) : lv_color_hex(0x00F0FF);
+	uint32_t count = lv_obj_get_child_count(tile);
+	for (uint32_t i = 0; i < count; i++) {
+		lv_obj_t *child = lv_obj_get_child(tile, (int32_t)i);
+		if (lv_obj_check_type(child, &lv_image_class)) {
+			if (!keep_icon_colors) {
+				lv_obj_set_style_image_recolor(child, tint, 0);
+				lv_obj_set_style_image_recolor_opa(child, LV_OPA_COVER, 0);
+			}
+		} else if (lv_obj_check_type(child, &lv_label_class)) {
+			lv_obj_set_style_text_color(child, tint, 0);
+		}
+	}
+}
+
+static void add_tile(lv_obj_t *grid, const grid_entry_t *entry, int width, int height, bool keep_icon_colors,
+					 bool hide_labels) {
 	lv_obj_t *tile = lv_btn_create(grid);
+	lv_obj_remove_style_all(tile);
+	lv_obj_set_user_data(tile, (void *)(uintptr_t)(keep_icon_colors ? 1 : 0));
 	lv_obj_set_size(tile, width, height);
-	lv_obj_add_style(tile, &theme_style_card, 0);
-	lv_obj_add_style(tile, &theme_style_card_pressed, LV_STATE_PRESSED);
-	lv_obj_set_style_radius(tile, TILE_RADIUS, 0);
+	lv_obj_set_style_bg_opa(tile, LV_OPA_TRANSP, 0);
+	lv_obj_set_style_border_width(tile, 0, 0);
+	lv_obj_set_style_outline_width(tile, 0, 0);
 	lv_obj_set_style_shadow_width(tile, 0, 0);
-	lv_obj_set_style_pad_all(tile, 8, 0);
+	lv_obj_set_style_bg_image_src(tile, &tile_frame_blue, 0);
+	lv_obj_set_style_bg_image_opa(tile, LV_OPA_COVER, 0);
+	lv_obj_set_style_bg_image_src(tile, &tile_frame_yellow, LV_STATE_PRESSED);
+	lv_obj_set_style_bg_image_src(tile, &tile_frame_yellow, LV_STATE_FOCUS_KEY);
 
-	// Presses bubble up to the grid so a swipe can start on a tile: the whole
-	// page has to be draggable, not just the gaps between the tiles.
+	if (hide_labels) {
+		lv_obj_set_style_pad_all(tile, 0, 0);
+		lv_obj_set_style_pad_gap(tile, 0, 0);
+	} else {
+		lv_obj_set_style_pad_top(tile, 20, 0);
+		lv_obj_set_style_pad_bottom(tile, 20, 0);
+		lv_obj_set_style_pad_hor(tile, 10, 0);
+		lv_obj_set_style_pad_gap(tile, 4, 0);
+	}
+
+	lv_obj_add_event_cb(tile, tile_highlight_cb, LV_EVENT_PRESSED, NULL);
+	lv_obj_add_event_cb(tile, tile_highlight_cb, LV_EVENT_RELEASED, NULL);
+	lv_obj_add_event_cb(tile, tile_highlight_cb, LV_EVENT_PRESS_LOST, NULL);
+	lv_obj_add_event_cb(tile, tile_highlight_cb, LV_EVENT_FOCUSED, NULL);
+	lv_obj_add_event_cb(tile, tile_highlight_cb, LV_EVENT_DEFOCUSED, NULL);
+
 	lv_obj_set_event_bubble(tile, true);
-
 	lv_obj_set_flex_flow(tile, LV_FLEX_FLOW_COLUMN);
 	lv_obj_set_flex_align(tile, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-	lv_obj_set_style_pad_gap(tile, 8, 0);
 	lv_obj_set_scrollable(tile, false);
 
-	// The tile artwork keeps its own colours, so unlike the interface glyphs it
-	// is not run through the theme's recolour.
 	lv_obj_t *icon = lv_image_create(tile);
 	lv_image_set_src(icon, entry->icon);
+	if (!keep_icon_colors) {
+		lv_obj_set_style_image_recolor(icon, lv_color_hex(0x00F0FF), 0);
+		lv_obj_set_style_image_recolor_opa(icon, LV_OPA_COVER, 0);
+	}
 
-	// The caption wraps rather than running out of the tile: a translated label
-	// such as "Album-Interpreten" does not fit on one line. Centred, because a
-	// tile is read as a block under its picture.
 	lv_obj_t *label = lv_label_create(tile);
-	lv_label_set_text(label, tr(entry->label));
 	lv_obj_add_style(label, &theme_style_text, 0);
-	lv_obj_set_style_text_font(label, &font_ui_24_bold, 0);
-	lv_obj_set_width(label, lv_pct(100));
+	lv_obj_set_style_text_color(label, lv_color_hex(0x00F0FF), 0);
+	lv_obj_set_style_text_font(label, &font_ui_20, 0);
+	lv_obj_set_style_text_letter_space(label, -1, 0);
+	lv_obj_set_size(label, 162, lv_font_get_line_height(&font_ui_20) + 4);
 	lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_CENTER, 0);
+	if (!hide_labels) {
+		scrolltext_apply(label);
+		scrolltext_set(label, tile_display_label(entry->label));
+	} else {
+		lv_label_set_text(label, tile_display_label(entry->label));
+		lv_obj_set_hidden(label, true);
+	}
 
 	if (entry->target) {
 		lv_obj_add_event_cb(tile, switch_screen_cb, LV_EVENT_CLICKED, *entry->target);
@@ -103,64 +176,80 @@ static void add_tile(lv_obj_t *grid, const grid_entry_t *entry, int width, int h
 		lv_obj_add_event_cb(tile, unavailable_cb, LV_EVENT_CLICKED, (void *)entry->label);
 		lv_obj_set_style_opa(icon, LV_OPA_40, 0);
 		lv_obj_add_style(label, &theme_style_text_dim, 0);
+	lv_obj_set_style_text_color(label, lv_color_hex(0xFF003C), 0);
 	}
 }
 
 void gridpage_set_entries(lv_obj_t *grid, gui_config_t *cfg, const grid_entry_t *entries, int count, int columns,
 						  int rows, bool clear_corner_buttons) {
+	(void)cfg;
+	(void)clear_corner_buttons;
 	if (!grid) {
 		return;
 	}
 	lv_obj_clean(grid);
 
-	int top = clear_corner_buttons ? settingsrow_content_top(cfg) : cfg->top_bar_height;
-	int usable_w = cfg->screen_width - (2 * cfg->padding);
-	int usable_h = (cfg->screen_height - top) - (2 * cfg->padding);
+	uintptr_t flags = (uintptr_t)lv_obj_get_user_data(grid);
+	bool keep_icon_colors = (flags & 1u) != 0;
+	bool hide_labels = (flags & 2u) != 0;
 
-	int tile_w = (usable_w - (columns - 1) * GRID_GAP) / columns;
-	int tile_h = (usable_h - (rows - 1) * GRID_GAP) / rows;
+	int tile_w = (columns == 2 && rows == 3) ? 184 : (384 - (columns - 1) * 16) / columns;
+	int tile_h = (columns == 2 && rows == 3) ? 184 : (588 - (rows - 1) * 18) / rows;
 
 	for (int i = 0; i < count; i++) {
-		add_tile(grid, &entries[i], tile_w, tile_h);
+		add_tile(grid, &entries[i], tile_w, tile_h, keep_icon_colors, hide_labels);
 	}
 }
 
-lv_obj_t *gridpage_build(lv_obj_t *screen, gui_config_t *cfg, const grid_entry_t *entries, int count, int columns,
-						 int rows, bool clear_corner_buttons) {
+lv_obj_t *gridpage_build_cyber(lv_obj_t *screen, gui_config_t *cfg, const grid_entry_t *entries, int count, int columns,
+							   int rows, bool clear_corner_buttons, const lv_image_dsc_t *bg, bool hide_labels) {
 	lv_obj_add_style(screen, &theme_style_screen, 0);
-    lv_obj_set_style_bg_image_src(screen, &cyberpunk_bg, 0);
-    lv_obj_set_style_bg_image_opa(screen, LV_OPA_COVER, 0);
+	lv_obj_set_style_bg_color(screen, lv_color_hex(0x000000), 0);
+	lv_obj_set_style_bg_opa(screen, LV_OPA_COVER, 0);
+	lv_obj_set_style_bg_image_src(screen, bg, 0);
+	lv_obj_set_style_bg_image_opa(screen, LV_OPA_COVER, 0);
 
-	int top = clear_corner_buttons ? settingsrow_content_top(cfg) : cfg->top_bar_height;
+	// Unified 2x3 geometry across Homescreen and ALL submenus (no vertical jump):
+	// x=36..443 (w=408), two 184px tiles + 16px col gap -> x=48..231 and x=248..431.
+	// y=144..739 (h=596), pad_ver=4, row_gap=18 -> rows at y=148..735.
+	const int grid_y = 144;
+	const int grid_h = 596;
+	const int row_gap = 18;
 
 	lv_obj_t *grid = lv_obj_create(screen);
-	lv_obj_set_size(grid, lv_pct(100), cfg->screen_height - top);
-	lv_obj_align(grid, LV_ALIGN_TOP_LEFT, 0, top);
-	lv_obj_set_style_bg_opa(grid, 0, 0);
+	lv_obj_remove_style_all(grid);
+	lv_obj_set_user_data(grid, (void *)(uintptr_t)(1u | (hide_labels ? 2u : 0u)));
+	lv_obj_set_size(grid, 408, grid_h);
+	lv_obj_align(grid, LV_ALIGN_TOP_LEFT, 36, grid_y);
+	lv_obj_set_style_bg_opa(grid, LV_OPA_TRANSP, 0);
 	lv_obj_set_style_border_width(grid, 0, 0);
+	lv_obj_set_style_outline_width(grid, 0, 0);
 	lv_obj_set_style_radius(grid, 0, 0);
-	lv_obj_set_style_pad_all(grid, cfg->padding, 0);
-	lv_obj_set_style_pad_gap(grid, GRID_GAP, 0);
+	lv_obj_set_style_pad_top(grid, 4, 0);
+	lv_obj_set_style_pad_bottom(grid, 4, 0);
+	lv_obj_set_style_pad_left(grid, 12, 0);
+	lv_obj_set_style_pad_right(grid, 10, 0);
+	lv_obj_set_style_pad_column(grid, 16, 0);
+	lv_obj_set_style_pad_row(grid, row_gap, 0);
 	lv_obj_set_scrollable(grid, false);
 
 	lv_obj_set_flex_flow(grid, LV_FLEX_FLOW_ROW_WRAP);
-	// START on the main axis, not CENTER: the tile size is computed for a full
-	// `columns` x `rows` grid, so a page with fewer entries reads as that grid
-	// with empty places. Centring would drift an odd tile into the middle of
-	// its row, giving that page a shape no other one has.
 	lv_obj_set_flex_align(grid, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START);
 
 	gridpage_set_entries(grid, cfg, entries, count, columns, rows, clear_corner_buttons);
 
-	// The player can be pulled in from any tiled page.
 	player_sheet_attach_drag(grid, true);
-	// Presses die here (the tiles bubble only one level up), so the grid must
-	// carry the swipe-back drag itself, like the lists do.
 	switcher_attach_back_gesture(grid);
 
-	// Handed back for the same reason: a caller that wants a gesture of its own
-	// on the page has to put it on this object, because nothing below it
-	// bubbles any further.
+	return grid;
+}
+
+lv_obj_t *gridpage_build(lv_obj_t *screen, gui_config_t *cfg, const grid_entry_t *entries, int count, int columns,
+						 int rows, bool clear_corner_buttons) {
+	lv_obj_t *grid = gridpage_build_cyber(screen, cfg, entries, count, columns, rows, clear_corner_buttons,
+										  &background_bg, false);
+	lv_obj_set_user_data(grid, (void *)(uintptr_t)0u);
+	gridpage_set_entries(grid, cfg, entries, count, columns, rows, clear_corner_buttons);
 	return grid;
 }
 
@@ -235,7 +324,7 @@ lv_obj_t *gridpage_empty_panel(lv_obj_t *screen, gui_config_t *cfg, const lv_ima
 	lv_obj_remove_style_all(panel);
 	lv_obj_set_size(panel, lv_pct(100), cfg->screen_height - top);
 	lv_obj_align(panel, LV_ALIGN_TOP_LEFT, 0, top);
-	lv_obj_set_style_pad_hor(panel, cfg->padding * 2, 0);
+	lv_obj_set_style_pad_hor(panel, 56, 0);
 	lv_obj_set_style_pad_bottom(panel, cfg->padding * 2, 0);
 	lv_obj_set_style_pad_row(panel, 22, 0);
 	lv_obj_set_scrollable(panel, false);
@@ -246,6 +335,7 @@ lv_obj_t *gridpage_empty_panel(lv_obj_t *screen, gui_config_t *cfg, const lv_ima
 	lv_obj_t *picture = lv_image_create(panel);
 	lv_image_set_src(picture, icon);
 	lv_obj_add_style(picture, &theme_style_icon, 0);
+	lv_obj_set_style_image_recolor(picture, lv_color_hex(0x00F0FF), 0);
 	lv_obj_set_style_image_recolor_opa(picture, LV_OPA_COVER, 0);
 
 	lv_obj_t *label = lv_label_create(panel);
@@ -255,20 +345,31 @@ lv_obj_t *gridpage_empty_panel(lv_obj_t *screen, gui_config_t *cfg, const lv_ima
 	lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_CENTER, 0);
 	lv_obj_add_style(label, &theme_style_text_dim, 0);
 	lv_obj_set_style_text_font(label, &font_ui_24, 0);
+	lv_obj_set_style_text_color(label, lv_color_hex(0xFF003C), 0);
 
 	lv_obj_t *button = lv_btn_create(panel);
 	lv_obj_set_size(button, 240, 68);
-	lv_obj_add_style(button, &theme_style_card_pressed, LV_STATE_PRESSED);
-	lv_obj_set_style_bg_color(button, theme()->accent, 0);
-	lv_obj_set_style_bg_opa(button, LV_OPA_COVER, 0);
-	lv_obj_set_style_radius(button, LV_RADIUS_CIRCLE, 0);
+	lv_obj_set_style_bg_color(button, lv_color_hex(0x00F0FF), 0);
+	lv_obj_set_style_bg_opa(button, LV_OPA_10, 0);
+	lv_obj_set_style_border_color(button, lv_color_hex(0x00F0FF), 0);
+	lv_obj_set_style_border_opa(button, LV_OPA_80, 0);
+	lv_obj_set_style_border_width(button, 1, 0);
+	lv_obj_set_style_radius(button, 2, 0);
 	lv_obj_set_style_shadow_width(button, 0, 0);
+	lv_obj_set_style_bg_color(button, lv_color_hex(0xFCEE0A), LV_STATE_FOCUSED);
+	lv_obj_set_style_bg_opa(button, LV_OPA_20, LV_STATE_FOCUSED);
+	lv_obj_set_style_border_color(button, lv_color_hex(0xFCEE0A), LV_STATE_FOCUSED);
+	lv_obj_set_style_border_opa(button, LV_OPA_COVER, LV_STATE_FOCUSED);
+	lv_obj_set_style_bg_color(button, lv_color_hex(0xFCEE0A), LV_STATE_PRESSED);
+	lv_obj_set_style_bg_opa(button, LV_OPA_30, LV_STATE_PRESSED);
+	lv_obj_set_style_border_color(button, lv_color_hex(0xFCEE0A), LV_STATE_PRESSED);
+	lv_obj_set_style_border_opa(button, LV_OPA_COVER, LV_STATE_PRESSED);
 	lv_obj_add_event_cb(button, scan_cb, LV_EVENT_CLICKED, NULL);
 
 	lv_obj_t *button_label = lv_label_create(button);
 	lv_label_set_text(button_label, tr("scan"));
 	lv_obj_set_style_text_font(button_label, &font_ui_24, 0);
-	lv_obj_set_style_text_color(button_label, lv_color_white(), 0);
+	lv_obj_set_style_text_color(button_label, lv_color_hex(0x00F0FF), 0);
 	lv_obj_center(button_label);
 
 	empty_panel_t *state = calloc(1, sizeof(*state));

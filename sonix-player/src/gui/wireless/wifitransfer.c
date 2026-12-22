@@ -469,7 +469,7 @@ static void wifi_row_cb(lv_event_t *e) {
 // accent changed afterwards would otherwise stay stale until reboot.
 static void refresh_accent(void) {
 	if (url_label) {
-		lv_obj_set_style_text_color(url_label, theme()->accent, 0);
+		lv_obj_set_style_text_color(url_label, lv_color_hex(0xFCEE0A), 0);
 	}
 }
 
@@ -483,6 +483,7 @@ void wifitransfer_page_init(gui_config_t *cfg) {
 	status_label = lv_label_create(container);
 	lv_obj_set_width(status_label, lv_pct(100));
 	lv_label_set_long_mode(status_label, LV_LABEL_LONG_WRAP);
+	lv_obj_set_style_text_color(status_label, lv_color_hex(0xFF003C), 0);
 	lv_obj_add_style(status_label, &theme_style_text, 0);
 	lv_obj_set_style_text_font(status_label, &font_ui_22, 0);
 	lv_obj_set_style_text_align(status_label, LV_TEXT_ALIGN_CENTER, 0);
@@ -496,7 +497,7 @@ void wifitransfer_page_init(gui_config_t *cfg) {
 	lv_label_set_long_mode(url_label, LV_LABEL_LONG_WRAP);
 	lv_obj_add_style(url_label, &theme_style_text, 0);
 	lv_obj_set_style_text_font(url_label, &font_ui_32, 0);
-	lv_obj_set_style_text_color(url_label, theme()->accent, 0);
+	lv_obj_set_style_text_color(url_label, lv_color_hex(0xFCEE0A), 0);
 	lv_obj_set_style_text_align(url_label, LV_TEXT_ALIGN_CENTER, 0);
 	lv_obj_set_style_pad_ver(url_label, 16, 0);
 
@@ -505,6 +506,7 @@ void wifitransfer_page_init(gui_config_t *cfg) {
 	lv_obj_set_width(addr_label, lv_pct(100));
 	lv_label_set_long_mode(addr_label, LV_LABEL_LONG_WRAP);
 	lv_obj_add_style(addr_label, &theme_style_text_dim, 0);
+	lv_obj_set_style_text_color(addr_label, lv_color_hex(0xFCEE0A), 0);
 	lv_obj_set_style_text_font(addr_label, &font_ui_20, 0);
 	lv_obj_set_style_text_align(addr_label, LV_TEXT_ALIGN_CENTER, 0);
 	lv_obj_set_style_pad_bottom(addr_label, 14, 0);
@@ -514,6 +516,7 @@ void wifitransfer_page_init(gui_config_t *cfg) {
 	lv_obj_set_width(warn1_label, lv_pct(100));
 	lv_label_set_long_mode(warn1_label, LV_LABEL_LONG_WRAP);
 	lv_obj_add_style(warn1_label, &theme_style_text_dim, 0);
+	lv_obj_set_style_text_color(warn1_label, lv_color_hex(0xFF003C), 0);
 	lv_obj_set_style_text_font(warn1_label, &font_ui_20, 0);
 	lv_obj_set_style_text_align(warn1_label, LV_TEXT_ALIGN_CENTER, 0);
 	lv_obj_set_style_pad_hor(warn1_label, 4, 0);
@@ -522,6 +525,7 @@ void wifitransfer_page_init(gui_config_t *cfg) {
 	lv_obj_set_width(warn2_label, lv_pct(100));
 	lv_label_set_long_mode(warn2_label, LV_LABEL_LONG_WRAP);
 	lv_obj_add_style(warn2_label, &theme_style_text_dim, 0);
+	lv_obj_set_style_text_color(warn2_label, lv_color_hex(0xFF003C), 0);
 	lv_obj_set_style_text_font(warn2_label, &font_ui_20, 0);
 	lv_obj_set_style_text_align(warn2_label, LV_TEXT_ALIGN_CENTER, 0);
 	lv_obj_set_style_pad_hor(warn2_label, 4, 0);

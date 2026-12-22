@@ -1062,8 +1062,9 @@ static void build_list_page(gui_config_t *cfg) {
 
 		row->chevron = lv_image_create(row->button);
 		lv_image_set_src(row->chevron, &icon_chevron_right);
-		lv_obj_add_style(row->chevron, &theme_style_icon, 0);
-		lv_obj_set_style_image_opa(row->chevron, LV_OPA_60, 0);
+		lv_obj_set_style_image_recolor(row->chevron, lv_color_hex(0xFF003C), 0);
+		lv_obj_set_style_image_recolor_opa(row->chevron, LV_OPA_COVER, 0);
+		lv_obj_set_style_image_opa(row->chevron, LV_OPA_COVER, 0);
 
 		// Outside the flex layout, in the row's own left padding: it marks the
 		// row without moving anything on it.
@@ -1130,6 +1131,8 @@ static lv_obj_t *corner_button(gui_config_t *cfg, int slot, const lv_image_dsc_t
 	lv_obj_t *icon = lv_image_create(button);
 	lv_image_set_src(icon, glyph);
 	lv_obj_add_style(icon, &theme_style_icon, 0);
+	lv_obj_set_style_image_recolor(icon, lv_color_hex(0xFF003C), 0);
+	lv_obj_set_style_image_recolor_opa(icon, LV_OPA_COVER, 0);
 	lv_obj_center(icon);
 
 	return button;

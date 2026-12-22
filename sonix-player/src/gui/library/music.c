@@ -11,6 +11,7 @@
 #include "src/gui/shell/gridpage.h"
 #include "src/gui/shell/gui.h"
 #include "src/gui/shell/icons.h"
+#include "src/gui/shell/cyberpunk_icons.h"
 #include "src/gui/shell/pulldown.h"
 #include "src/gui/library/medialist.h"
 #include "src/gui/settings/musicsettings.h"
@@ -62,18 +63,18 @@ static const struct {
 	const char *id; // its name in the config, never translated
 	grid_entry_t entry;
 } TILES[MUSIC_TILE_COUNT] = {
-	[MUSIC_TILE_ALL] = {"all", {"music_all_tracks", &icon_menu_all, NULL, open_all_tracks}},
-	[MUSIC_TILE_ALBUMS] = {"albums", {"albums", &icon_menu_album, NULL, open_albums}},
-	[MUSIC_TILE_ARTISTS] = {"artists", {"artists", &icon_menu_artist, NULL, open_artists}},
+	[MUSIC_TILE_ALL] = {"all", {"music_all_tracks", &cp_icon_music_all, NULL, open_all_tracks}},
+	[MUSIC_TILE_ALBUMS] = {"albums", {"albums", &cp_icon_music_album, NULL, open_albums}},
+	[MUSIC_TILE_ARTISTS] = {"artists", {"artists", &cp_icon_music_artist, NULL, open_artists}},
 	[MUSIC_TILE_ALBUM_ARTISTS] = {"album_artists",
-								  {"music_album_artists", &icon_menu_album_artist, NULL, open_album_artists}},
-	[MUSIC_TILE_GENRES] = {"genres", {"music_genres", &icon_menu_genre, NULL, open_genres}},
-	[MUSIC_TILE_YEARS] = {"years", {"music_year", &icon_menu_year, NULL, open_years}},
-	[MUSIC_TILE_FAVOURITES] = {"favourites", {"favourites", &icon_menu_favourites, NULL, open_favourites}},
+								  {"music_album_artists", &cp_icon_music_album_artist, NULL, open_album_artists}},
+	[MUSIC_TILE_GENRES] = {"genres", {"music_genres", &cp_icon_music_genre, NULL, open_genres}},
+	[MUSIC_TILE_YEARS] = {"years", {"music_year", &cp_icon_music_year, NULL, open_years}},
+	[MUSIC_TILE_FAVOURITES] = {"favourites", {"favourites", &cp_icon_music_favourites, NULL, open_favourites}},
 	[MUSIC_TILE_MOST_PLAYED] = {"most_played",
-								{"music_most_played", &icon_menu_most_played, NULL, open_most_played}},
-	[MUSIC_TILE_PLAYLISTS] = {"playlists", {"playlists", &icon_menu_playlist, NULL, open_playlists}},
-	[MUSIC_TILE_BROWSE] = {"browse", {"music_browse", &icon_menu_explorer, NULL, open_browse}},
+								{"music_most_played", &cp_icon_music_most_played, NULL, open_most_played}},
+	[MUSIC_TILE_PLAYLISTS] = {"playlists", {"playlists", &cp_icon_music_playlist, NULL, open_playlists}},
+	[MUSIC_TILE_BROWSE] = {"browse", {"music_browse", &cp_icon_music_explorer, NULL, open_browse}},
 };
 
 static music_tile_t in_use[MUSIC_TILE_COUNT];
@@ -342,11 +343,13 @@ static lv_obj_t *corner_button(gui_config_t *cfg, int slot, const lv_image_dsc_t
 	lv_obj_set_style_border_width(button, 0, 0);
 	lv_obj_set_style_shadow_width(button, 0, 0);
 	lv_obj_set_style_pad_all(button, 0, 0);
-	lv_obj_align(button, LV_ALIGN_TOP_RIGHT, -cfg->padding - slot * (56 + 6), cfg->padding + cfg->top_bar_height);
+	lv_obj_align(button, LV_ALIGN_TOP_RIGHT, -38 - slot * (56 + 6), 60);
 
 	lv_obj_t *icon = lv_image_create(button);
 	lv_image_set_src(icon, glyph);
 	lv_obj_add_style(icon, &theme_style_icon, 0);
+	lv_obj_set_style_image_recolor(icon, lv_color_hex(0xFF003C), 0);
+	lv_obj_set_style_image_recolor_opa(icon, LV_OPA_COVER, 0);
 	lv_obj_center(icon);
 
 	return button;

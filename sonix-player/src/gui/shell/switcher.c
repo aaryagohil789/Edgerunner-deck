@@ -1,3 +1,4 @@
+#include "src/gui/shell/settingsrow.h"
 #include "switcher.h"
 
 #include <stdio.h>
@@ -62,8 +63,9 @@ static void place_back_btn(bool below_top_bar) {
 	// the player (below_top_bar false) the status bar is not there to sit
 	// under, so the chevron takes the offset above -- unless the bar has been
 	// asked to stay up there too, and then it goes under it as anywhere else.
-	int y = back_btn_padding + (below_top_bar ? back_btn_top_bar_height : player_top());
-	lv_obj_align(back_btn, LV_ALIGN_TOP_LEFT, back_btn_padding, y);
+	int x = 38;
+	int y = 60;
+	lv_obj_align(back_btn, LV_ALIGN_TOP_LEFT, x, y);
 }
 
 // Where the back button goes. A page can be reached by more than one route --
@@ -145,7 +147,7 @@ static bool back_goes_to_player(void) {
 // ---------------------------------------------------------------------------
 
 #define BACK_DRAG_COMMIT_PX 10	// sideways movement that starts the drag
-#define BACK_COMMIT_FRACTION 3	// release beyond width/3 goes back
+#define BACK_COMMIT_FRACTION 4	// release beyond width/3 goes back
 #define BACK_ANIM_MS 140
 
 static bool back_dragging;			// a press is being tracked
@@ -272,12 +274,13 @@ static void back_underlay_build(void) {
 		lv_image_set_src(chevron, &icon_chevron_left);
 		// The same two placements as place_back_btn(): the player's own offset
 		// where there is no status bar, the status bar's height everywhere else.
-		int y = back_btn_padding + (going_to_player ? BACK_BTN_PLAYER_TOP : back_btn_top_bar_height);
-		lv_obj_set_pos(chevron, back_btn_padding + 10, y + 10);
+		int x = going_to_player ? back_btn_padding : 38;
+		int y = going_to_player ? (back_btn_padding + BACK_BTN_PLAYER_TOP) : 60;
+		lv_obj_set_pos(chevron, x + 10, y + 10);
 		if (going_to_player && chevron_over_cover) {
-			lv_obj_set_style_image_recolor(chevron, lv_color_white(), 0);
+			lv_obj_set_style_image_recolor(chevron, lv_color_hex(0xFF003C), 0);
 		} else {
-			lv_obj_set_style_image_recolor(chevron, theme()->text_primary, 0);
+			lv_obj_set_style_image_recolor(chevron, lv_color_hex(0xFF003C), 0);
 		}
 		lv_obj_set_style_image_recolor_opa(chevron, LV_OPA_COVER, 0);
 	}
@@ -371,7 +374,7 @@ static void back_drag_cb(lv_event_t *e) {
 				return;
 			}
 			int dy = point.y - back_drag_start.y;
-			if (LV_ABS(dy) >= BACK_DRAG_COMMIT_PX && LV_ABS(dy) > LV_ABS(dx)) {
+			if (LV_ABS(dy) >= (BACK_DRAG_COMMIT_PX + 6) && LV_ABS(dy) > LV_ABS(dx)) {
 				back_dragging = false; // clearly a vertical gesture
 				return;
 			}
@@ -380,7 +383,7 @@ static void back_drag_cb(lv_event_t *e) {
 				return;
 			}
 			// Only take over once the movement is decisively sideways.
-			if (dx < BACK_DRAG_COMMIT_PX || LV_ABS(dx) < 2 * LV_ABS(dy)) {
+			if (dx < BACK_DRAG_COMMIT_PX || LV_ABS(dx) <= LV_ABS(dy)) {
 				return;
 			}
 			back_drag_engaged = true;
@@ -653,6 +656,7 @@ void back_btn_cb(lv_event_t *e) {
 		return;
 	}
 
+	settingsrow_reset_scroll(lv_screen_active());
 	lv_obj_t *previous = history_pop();
 	load_screen(previous ? previous : main_menu_screen);
 }
@@ -677,14 +681,14 @@ static void chevron_apply_color(void) {
 		return;
 	}
 	if (chevron_in_player && chevron_over_cover) {
-		lv_obj_set_style_image_recolor(back_btn_icon, lv_color_white(), 0);
+		lv_obj_set_style_image_recolor(back_btn_icon, lv_color_hex(0xFF003C), 0);
 		lv_obj_set_style_image_recolor_opa(back_btn_icon, LV_OPA_COVER, 0);
 	} else if (!chevron_in_player && chevron_tint_screen && chevron_page == chevron_tint_screen) {
 		lv_obj_set_style_image_recolor(back_btn_icon, chevron_tint, 0);
 		lv_obj_set_style_image_recolor_opa(back_btn_icon, LV_OPA_COVER, 0);
 	} else {
-		lv_obj_remove_local_style_prop(back_btn_icon, LV_STYLE_IMAGE_RECOLOR, 0);
-		lv_obj_remove_local_style_prop(back_btn_icon, LV_STYLE_IMAGE_RECOLOR_OPA, 0);
+		lv_obj_set_style_image_recolor(back_btn_icon, lv_color_hex(0xFF003C), 0);
+		lv_obj_set_style_image_recolor_opa(back_btn_icon, LV_OPA_COVER, 0);
 	}
 }
 
@@ -794,5 +798,7 @@ void back_btn_init(gui_config_t *cfg) {
 	back_btn_icon = lv_image_create(back_btn);
 	lv_image_set_src(back_btn_icon, &icon_chevron_left);
 	lv_obj_add_style(back_btn_icon, &theme_style_icon, 0);
+	lv_obj_set_style_image_recolor(back_btn_icon, lv_color_hex(0xFF003C), 0);
+	lv_obj_set_style_image_recolor_opa(back_btn_icon, LV_OPA_COVER, 0);
 	lv_obj_center(back_btn_icon);
 }

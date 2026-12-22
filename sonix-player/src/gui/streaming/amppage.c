@@ -1992,7 +1992,7 @@ static lv_obj_t *make_list_row(const char *title_txt, const char *sub_txt,
 	if (with_chevron) {
 		lv_obj_t *chev = lv_image_create(row);
 		icon_box(chev, &icon_chevron_right, compact ? 16 : 20);
-		lv_obj_set_style_image_recolor(chev, theme()->text_secondary, 0);
+		lv_obj_set_style_image_recolor(chev, lv_color_hex(0xFF003C), 0);
 		lv_obj_set_style_image_recolor_opa(chev, LV_OPA_COVER, 0);
 	}
 
@@ -3746,7 +3746,7 @@ static void build_library_tab(void) {
 		lv_obj_add_style(name, &theme_style_text, 0);
 		lv_obj_t *chev = lv_image_create(card);
 		icon_box(chev, &icon_chevron_right, 18);
-		lv_obj_set_style_image_recolor(chev, theme()->text_secondary, 0);
+		lv_obj_set_style_image_recolor(chev, lv_color_hex(0xFF003C), 0);
 		lv_obj_set_style_image_recolor_opa(chev, LV_OPA_COVER, 0);
 	}
 }
