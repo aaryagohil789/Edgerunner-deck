@@ -1831,7 +1831,7 @@ void cover_free(cover_image_t *img) {
 // the epoch of the readers that gave that answer. A row from another epoch is
 // a miss: raising the epoch has every file without artwork asked again, while
 // every cached picture stays as it is.
-#define THUMB_NONE_EPOCH 3
+#define THUMB_NONE_EPOCH 4
 
 static sqlite3 *thumb_db;
 // The thumbnail worker writes while the GUI thread may be reading, and a card

@@ -8,7 +8,7 @@
 //
 // Persistence: /mnt/sd_0/stats/profile.bin (atomic write via .tmp + rename).
 // All metadata lives in static const tables in flash (.rodata).
-// Thread-safe lockless ring buffer delivers unlock/rank-up events to the UI.
+// Thread-safe lockless ring buffer delivers unlock/rank-up/alert events to UI.
 
 typedef enum {
 	ACH_CHROME_UPGRADES = 0, // Finish 10 tracks with PEQ or MSEB active
@@ -26,6 +26,17 @@ typedef enum {
 	ACH_STAY_AT_YOUR_HOUSE,  // Title/album contains cyberpunk/edgerunner/night city/samurai
 	ACH_CHIPPIN_IN,          // Same track 5x within a 24-hour period
 	ACH_GHOST_IN_THE_SHELL,  // Track with missing/blank ID3 Artist and Title tags
+	/* 10 new achievements (v2, total 25 / 32 in uint32_t) */
+	ACH_CHROME_JOCK,         // Switch between 3 different EQ/PEQ presets in 1 session
+	ACH_QUICKHACK,           // Use inline double-click +/- to skip 20 tracks
+	ACH_ZERO_LATENCY,        // 30 min continuous wired playback without pause/skip
+	ACH_IRONCLAD_DECK,       // 100 tracks finished without triggering >85% vol warning
+	ACH_MARATHON_RUNNER,     // 3 continuous hrs of active playback in 1 day
+	ACH_ARCHIVIST,           // 25 different folders/artists in 1 week
+	ACH_FULL_SYNC,           // 3 full albums finished without skipping
+	ACH_ANALOG_PURIST,       // 25 consecutive tracks with PEQ and MSEB both OFF
+	ACH_NIGHT_SHIFT,         // 50 tracks finished between 00:00 and 04:00 local time
+	ACH_FLAWLESS_RUN,        // 100 consecutive lossless (FLAC/WAV/DSD) tracks
 	ACH_COUNT
 } ach_id_t;
 
@@ -43,6 +54,7 @@ typedef enum {
 	ACH_TOAST_STANDARD = 0,
 	ACH_TOAST_WARNING,
 	ACH_TOAST_RANK_UP,
+	ACH_TOAST_VOL_ALERT, // live >85% rising-edge warning (does not touch profile.bin)
 } ach_toast_kind_t;
 
 typedef struct {
@@ -57,7 +69,7 @@ typedef struct {
 	uint8_t id;          // ach_id_t or ach_rank_t
 } ach_event_t;
 
-// Boot initialization (loads /mnt/sd_0/stats/profile.bin if present).
+// Boot initialization (loads /mnt/sd_0/stats/profile.bin, migrates v1 -> v2).
 void achievements_init(void);
 
 // Clean shutdown flush (saves profile.bin if dirty).
@@ -73,6 +85,8 @@ void achievements_tick(const char *file, bool playing,
 void achievements_on_track_finished(const char *file);
 void achievements_on_skip(void);
 void achievements_on_peq_saved(void);
+void achievements_on_preset_loaded(const char *name);
+void achievements_on_inline_skip(void);
 
 // Lock-free dequeue for ach_toast UI timer. Returns true if an event was popped.
 bool achievements_pop_event(ach_event_t *out);

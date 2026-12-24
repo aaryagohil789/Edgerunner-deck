@@ -7764,6 +7764,14 @@ bool library_playback_state_load(char *path_out, size_t path_size, double *posit
 	return found;
 }
 
+void library_playback_state_clear(void) {
+	pthread_mutex_lock(&db_lock);
+	if (db) {
+		sqlite3_exec(db, "DELETE FROM PLAYBACK_STATE WHERE id=0", NULL, NULL, NULL);
+	}
+	pthread_mutex_unlock(&db_lock);
+}
+
 // ---------------------------------------------------------------------------
 // The playback queue, mirrored on disk. A full rewrite is one transaction --
 // thousands of separate inserts on a class-10 card would take seconds -- and

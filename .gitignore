@@ -1,40 +1,48 @@
 .claude
 
+# OS / Editor clutter
 .DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+*~
 
+# Build artifacts & outputs
 sonix-player/sonix_player
 sonix-player/sonix_player_debug
 sonix-player/sonix_player_host
 sonix-player/sonix_launch
-
 sonix-player/build_target
 sonix-player/build_host
 sonix-player/build_gen
-
-# The streaming keys: in the clear, the key that seals them, and the sealed
-# file, which only a player built with that key can open.
-streaming-keys.ini
-streaming-keys.key
-streaming-keys.bin
-
 sonix-player/audio-target
-
+sonix-player/freetype-target
 sonix-player/compile_commands.json
 sonix-player/rockbox-toolchain
+sonix-player/tmp/
+build/
+out/
+*.o
+*.d
+*.a
+*.so
+*.upt
 
+# Vendored / downloaded build dependencies
 sonix-player/lvgl/
 sonix-player/opus-1.4/
 sonix-player/wavpack-*
 sonix-player/opusfile-*
 sonix-player/libogg-*
 sonix-player/freetype-*
-
 sonix-player/opus-1.4.tar.gz
 sonix-player/opusfile-0.12.tar.gz
 sonix-player/wavpack-5.6.0.tar.bz2
 sonix-player/libogg-1.3.5.tar.gz
 sonix-player/freetype-2.13.3.tar.xz
 
+# Packed firmware images & staged binaries
 sonix-packer/r3proii.upt
 sonix-packer/r1.upt
 sonix-packer/sonix_player
@@ -42,4 +50,39 @@ sonix-packer/r3proii_original.upt
 sonix-packer/r1_original.upt
 sonix-packer/sonix_launch
 
-sonix-player/tmp/
+# Local configs, simulator state, and secrets
+/tmp/sonix_sim.ini
+device_config.ini
+sonix-player/UDC
+sonix-player/scan_folders.txt
+streaming-keys.ini
+streaming-keys.key
+streaming-keys.bin
+*.ini.bak
+*.env
+*.key
+*.pem
+*credentials*
+*token*
+
+# Logs & temporary dumps
+*.log
+*.tmp
+*.bak
+/core
+sonix-player/core
+
+# Apple Music (excluded from public repo)
+*apple*music*
+*applemusic*
+*itunes*
+*fairplay*
+*musickit*
+sonix-player/src/gui/streaming/amppage.c
+sonix-player/src/gui/streaming/amppage.h
+sonix-player/src/system/streaming/amp*.c
+sonix-player/src/system/streaming/amp*.h
+sonix-player/assets/icons/applemusic.png
+sonix-player/assets/icons_cyberpunk/app_icons/Apple_Music.png
+sonix-player/assets/ui/preview/cp_icon_apple_music.png
+sonix-player/assets/ui/preview/cp_icon_apple_music_128x128.png

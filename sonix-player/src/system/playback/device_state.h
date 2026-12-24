@@ -198,6 +198,7 @@ void device_state_scrub_by(double delta);
 void device_state_scrub_commit(void);
 bool device_state_scrub_active(double *position_out);
 void device_state_stop(void);
+void device_state_unload(void);
 
 // Call just before stopping playback because the storage it is reading from is
 // being taken away -- the card removed, or exported to a computer. It notes
@@ -235,5 +236,6 @@ void device_state_refresh_battery(void);
 void device_state_remember_note(void);
 void device_state_remember_flush(void);
 void device_state_remember_restored(const char *path, double position);
+bool device_state_take_resume_toast(double *out_secs);
 
 #endif // DEVICE_STATE_H

@@ -131,6 +131,9 @@ void audio_set_fade(bool enabled, int seconds);
 void audio_resume();
 
 void audio_stop();
+void audio_unload(void);
+void audio_trigger_beep(int freq_hz, int duration_ms);
+void audio_trigger_beep_delayed(int freq_hz, int duration_ms, int delay_ms);
 
 audio_status_t audio_get_status(void);
 

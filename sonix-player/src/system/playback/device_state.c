@@ -6,6 +6,7 @@
 #include "src/system/audio/readahead.h"
 #include "src/system/audio/replaygain.h"
 #include "src/system/core/config.h"
+#include "src/system/core/cyberware.h"
 #include "src/system/core/lang.h"
 #include "src/system/decode/growfile.h"
 #include "src/system/device/system.h"
@@ -186,10 +187,26 @@ static void flush_book_position(const device_state_t *state) {
 	audiobook_note_position(state->progress_current_secs, state->progress_total_secs, true);
 }
 
+static double g_resume_toast_secs = -1.0;
+
+bool device_state_take_resume_toast(double *out_secs) {
+	if (g_resume_toast_secs <= 0.0) {
+		return false;
+	}
+	if (out_secs) {
+		*out_secs = g_resume_toast_secs;
+	}
+	g_resume_toast_secs = -1.0;
+	return true;
+}
+
 void device_state_remember_flush(void) {
 	device_state_t state;
 	device_state_get(&state);
 	flush_book_position(&state);
+	if (state.current_file[0] && state.progress_total_secs > CYBERWARE_POS_MIN_SECS) {
+		cyberware_pos_save(state.current_file, state.progress_current_secs, state.progress_total_secs);
+	}
 	if (!remember_enabled()) {
 		return;
 	}
@@ -579,6 +596,13 @@ static void load_and_play_at(const char *filepath, double position) {
 
 	if (position <= 0) {
 		position = podcast_resume(current_metadata_file);
+	}
+	if (position <= 0) {
+		double cw_pos = cyberware_pos_load(current_metadata_file, 0.0);
+		if (cw_pos > 0.0) {
+			position = cw_pos;
+			g_resume_toast_secs = cw_pos;
+		}
 	}
 	if (position > 0) {
 		audio_play_at(current_metadata_file, position);
@@ -1441,6 +1465,7 @@ bool device_state_next(char *out_path, size_t out_size) {
 		return false;
 
 	achievements_on_skip(); /* achievements */
+	audio_trigger_beep(880, 20);
 	load_and_play(path);
 
 	if (out_path && out_size > 0) {
@@ -1467,6 +1492,7 @@ bool device_state_prev(char *out_path, size_t out_size) {
 	if (!playlist_prev(path, sizeof(path)))
 		return false;
 
+	audio_trigger_beep(880, 20);
 	load_and_play(path);
 
 	if (out_path && out_size > 0) {
@@ -1502,6 +1528,7 @@ audio_status_t device_state_toggle_play_pause(void) {
 
 	switch (audio_get_status()) {
 	case AUDIO_STATUS_PLAYING:
+		audio_trigger_beep(660, 20);
 		audio_pause();
 		return AUDIO_STATUS_PAUSED;
 	case AUDIO_STATUS_PAUSED:
@@ -1517,6 +1544,7 @@ audio_status_t device_state_toggle_play_pause(void) {
 		}
 		playhistory_resumed();
 		audio_resume();
+		audio_trigger_beep(660, 20);
 		return AUDIO_STATUS_PLAYING;
 	case AUDIO_STATUS_STOPPED:
 	default:
@@ -1645,6 +1673,22 @@ void device_state_seek(double seconds) {
 }
 
 void device_state_stop(void) { audio_stop(); }
+
+void device_state_unload(void) {
+	if (current_metadata_file[0]) {
+		double cur = 0.0, dur = 0.0;
+		audio_get_progress(&cur, &dur);
+		if (dur > CYBERWARE_POS_MIN_SECS) {
+			cyberware_pos_save(current_metadata_file, cur, dur);
+		}
+	}
+	audio_unload();
+	library_playback_state_clear();
+	current_metadata_file[0] = '\0';
+	memset(&current_metadata, 0, sizeof(current_metadata));
+	interrupted_file[0] = '\0';
+	interrupted_pos = 0.0;
+}
 
 void device_state_set_volume(long volume) { set_volume(volume); }
 

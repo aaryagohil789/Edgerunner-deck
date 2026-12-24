@@ -744,6 +744,7 @@ bool library_playlist_count_is_verified(const char *path, long mtime, long size)
 // Playback state for the "remember track" option: one track plus position.
 void library_playback_state_save(const char *path, double position);
 bool library_playback_state_load(char *path_out, size_t path_size, double *position_out);
+void library_playback_state_clear(void);
 
 // The playback queue, mirrored on disk so it survives a power cycle. Without it
 // a reboot leaves the player holding the remembered track and nothing around

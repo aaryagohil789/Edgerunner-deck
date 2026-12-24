@@ -3535,6 +3535,34 @@ static void menu_queue_action(void *user) {
 	}
 }
 
+static void do_delete_file(void *user) {
+	(void)user;
+	if (!menu_path[0]) {
+		return;
+	}
+	device_state_t state;
+	device_state_get(&state);
+	if (state.current_file[0] && strcmp(state.current_file, menu_path) == 0) {
+		player_stop_and_unload(false);
+	}
+	if (unlink(menu_path) != 0) {
+		toast_error("Failed to delete track");
+		return;
+	}
+	toast_success("Track deleted");
+}
+
+static void menu_delete_file_action(void *user) {
+	(void)user;
+	if (!menu_path[0]) {
+		return;
+	}
+	const char *disp = menu_name[0] ? menu_name : menu_path;
+	static char msg[600];
+	snprintf(msg, sizeof(msg), "Permanently delete:\n%s", disp);
+	confirm_show("Delete track", msg, "Delete", do_delete_file, NULL);
+}
+
 static void menu_details_action(void *user) {
 	(void)user;
 	if (menu_path[0]) {
@@ -3590,7 +3618,7 @@ static void menu_btn_cb(lv_event_t *e) {
 		menu_album[0] = '\0';
 	}
 
-	popover_item_t items[5];
+	popover_item_t items[6];
 	int n = 0;
 	// The two "add to" lines stay next to each other: they are the same kind
 	// of thing, and reading past one to reach the other is friction with no
@@ -3616,6 +3644,7 @@ static void menu_btn_cb(lv_event_t *e) {
 	}
 
 	items[n++] = (popover_item_t){"details", menu_details_action, NULL};
+	items[n++] = (popover_item_t){"Delete track", menu_delete_file_action, NULL};
 	popover_show(button, items, n);
 }
 

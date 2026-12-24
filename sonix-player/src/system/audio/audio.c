@@ -1,4 +1,6 @@
 #include "audio.h"
+#include "src/system/core/cyberware.h"
+#include "src/system/device/power.h"
 #include "src/system/audio/alsa-controls.h"
 #include "src/system/bluetooth/bluetooth.h"
 #include "src/system/decode/decode.h"
@@ -2649,6 +2651,9 @@ static void seek_flush(snd_pcm_t *pcm, bool already_dropped) {
 	snd_pcm_prepare(pcm);
 }
 
+static void mix_beep_s16(int16_t *pcm, int frames, int channels, int sample_rate);
+static void mix_beep_s32(int32_t *pcm, int frames, int channels, int sample_rate);
+
 static void play_wav_file(const char *filepath) {
 	FILE *f = NULL;
 	wav_info_t info;
@@ -3054,6 +3059,11 @@ static void play_wav_file(const char *filepath) {
 			} else {
 				swvolume_apply_s32((int32_t *)buffer, samples);
 			}
+		}
+		if (info.out_bits == 16) {
+			mix_beep_s16((int16_t *)buffer, (int)frames_to_write, info.channels, info.sample_rate);
+		} else if (info.out_bits == 32) {
+			mix_beep_s32((int32_t *)buffer, (int)frames_to_write, info.channels, info.sample_rate);
 		}
 
 		health_lap(&health, STAGE_EFFECTS);
@@ -3851,6 +3861,11 @@ static void play_decoded_file(const char *filepath, decode_format_t format) {
 				swvolume_apply_s16((short *)buffer, samples);
 			}
 		}
+		if (!passthrough && out_bits == 16) {
+			mix_beep_s16((int16_t *)buffer, (int)frames_read, channels, out_rate);
+		} else if (!passthrough && out_bits == 32) {
+			mix_beep_s32((int32_t *)buffer, (int)frames_read, channels, out_rate);
+		}
 
 		health_lap(&health, STAGE_EFFECTS);
 		snd_pcm_sframes_t written =
@@ -4120,7 +4135,7 @@ int audio_init(void) {
 	growfile_set_reader_abort_cb(playback_reader_should_abort);
 	playback_wake_fd = eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC);
 
-	set_volume_percent(40); // a sane, audible default on the new dB taper
+	set_volume_percent((int)config_get_int("player", "volume", get_volume_percent()));
 	auto_set_output();
 
 	pthread_mutex_lock(&audio_mutex);
@@ -4412,6 +4427,129 @@ void audio_resume(void) {
 	pthread_mutex_unlock(&audio_mutex);
 }
 
+
+/* Screen-off blind-navigation beep synthesizer (lockless, 0 B heap). */
+static volatile int g_beep_frames_left;
+static volatile int g_beep_total_frames;
+static volatile int g_beep_delay_frames;
+static volatile int g_beep_freq_hz;
+static volatile int g_beep_dur_ms;
+static volatile int g_beep_delay_ms;
+static uint32_t g_beep_phase;
+
+void audio_trigger_beep_delayed(int freq_hz, int duration_ms, int delay_ms) {
+	if (freq_hz <= 0 || duration_ms <= 0) {
+		return;
+	}
+	if (!cyberware_cfg()->beeps_enabled || power_screen_is_on()) {
+		return;
+	}
+	g_beep_freq_hz = freq_hz;
+	g_beep_dur_ms = duration_ms;
+	g_beep_delay_ms = delay_ms > 0 ? delay_ms : 0;
+	g_beep_frames_left = -1; /* arm: compute exact frames from active sample_rate */
+}
+
+void audio_trigger_beep(int freq_hz, int duration_ms) {
+	audio_trigger_beep_delayed(freq_hz, duration_ms, 0);
+}
+
+static int beep_arm_and_skip_delay(int sample_rate, int *frames_io) {
+	int left = g_beep_frames_left;
+	if (left == 0 || *frames_io <= 0 || sample_rate <= 0) {
+		return 0;
+	}
+	if (left < 0) {
+		left = (sample_rate * g_beep_dur_ms) / 1000;
+		if (left <= 0) { g_beep_frames_left = 0; return 0; }
+		g_beep_total_frames = left;
+		g_beep_delay_frames = (sample_rate * g_beep_delay_ms) / 1000;
+		g_beep_phase = 0;
+		g_beep_frames_left = left;
+	}
+	if (g_beep_delay_frames > 0) {
+		int skip = *frames_io < g_beep_delay_frames ? *frames_io : g_beep_delay_frames;
+		g_beep_delay_frames -= skip;
+		*frames_io -= skip;
+		return skip;
+	}
+	return 0;
+}
+
+static int32_t beep_env_sample(int idx, int total, int fade, int amp, uint32_t inc) {
+	uint32_t p = g_beep_phase;
+	g_beep_phase = p + inc;
+	int32_t tri = (int32_t)(p >> 17);
+	if (p & 0x80000000U) tri = 32767 - tri;
+	int32_t delta = ((tri - 16384) * amp) / 16384;
+	/* 2 ms linear fade-in / fade-out envelope */
+	if (fade > 0) {
+		if (idx < fade) {
+			delta = (int32_t)(((int64_t)delta * idx) / fade);
+		} else if (total - 1 - idx < fade) {
+			delta = (int32_t)(((int64_t)delta * (total - 1 - idx)) / fade);
+		}
+	}
+	return delta;
+}
+
+static void mix_beep_s16(int16_t *pcm, int frames, int channels, int sample_rate) {
+	if (g_beep_frames_left == 0 || frames <= 0 || channels <= 0 || sample_rate <= 0) {
+		return;
+	}
+	int avail = frames;
+	int skip = beep_arm_and_skip_delay(sample_rate, &avail);
+	if (avail <= 0) return;
+	int left = g_beep_frames_left;
+	int total = g_beep_total_frames;
+	int fade = (sample_rate * 2) / 1000; /* 2 ms */
+	if (fade > total / 2) fade = total / 2;
+	uint32_t inc = (uint32_t)(((uint64_t)(uint32_t)g_beep_freq_hz << 32) / (uint32_t)sample_rate);
+	int amp = 4200; /* ~13% full-scale over ducked music */
+	int n = avail < left ? avail : left;
+	for (int i = 0; i < n; i++) {
+		int pos = total - left + i;
+		int32_t delta = beep_env_sample(pos, total, fade, amp, inc);
+		int off = (skip + i) * channels;
+		for (int c = 0; c < channels; c++) {
+			/* Duck track PCM to ~40% while beep plays */
+			int32_t s = ((int32_t)pcm[off + c] * 2) / 5 + delta;
+			if (s > 32767) s = 32767;
+			else if (s < -32768) s = -32768;
+			pcm[off + c] = (int16_t)s;
+		}
+	}
+	g_beep_frames_left = left - n;
+}
+
+static void mix_beep_s32(int32_t *pcm, int frames, int channels, int sample_rate) {
+	if (g_beep_frames_left == 0 || frames <= 0 || channels <= 0 || sample_rate <= 0) {
+		return;
+	}
+	int avail = frames;
+	int skip = beep_arm_and_skip_delay(sample_rate, &avail);
+	if (avail <= 0) return;
+	int left = g_beep_frames_left;
+	int total = g_beep_total_frames;
+	int fade = (sample_rate * 2) / 1000;
+	if (fade > total / 2) fade = total / 2;
+	uint32_t inc = (uint32_t)(((uint64_t)(uint32_t)g_beep_freq_hz << 32) / (uint32_t)sample_rate);
+	int amp = 4200;
+	int n = avail < left ? avail : left;
+	for (int i = 0; i < n; i++) {
+		int pos = total - left + i;
+		int64_t delta = (int64_t)beep_env_sample(pos, total, fade, amp, inc) << 16;
+		int off = (skip + i) * channels;
+		for (int c = 0; c < channels; c++) {
+			int64_t s = ((int64_t)pcm[off + c] * 2) / 5 + delta;
+			if (s > 2147483647LL) s = 2147483647LL;
+			else if (s < -2147483648LL) s = -2147483648LL;
+			pcm[off + c] = (int32_t)s;
+		}
+	}
+	g_beep_frames_left = left - n;
+}
+
 void audio_stop(void) {
 	printf("stopping\n");
 	pthread_mutex_lock(&audio_mutex);
@@ -4420,6 +4558,22 @@ void audio_stop(void) {
 	seek_request = false;
 	seek_target_secs = -1.0;
 	track_completed = false; // deliberate stop is not a natural completion
+	pthread_mutex_unlock(&audio_mutex);
+	playback_wake();
+}
+
+void audio_unload(void) {
+	pthread_mutex_lock(&audio_mutex);
+	audio_command = AUDIO_CMD_STOP;
+	playback_status = AUDIO_STATUS_STOPPED;
+	seek_request = false;
+	seek_target_secs = -1.0;
+	track_completed = false;
+	hold_flush_request = true;
+	current_filepath[0] = '\0';
+	progress_current_secs = 0.0;
+	progress_total_secs = 0.0;
+	pthread_cond_broadcast(&audio_cond);
 	pthread_mutex_unlock(&audio_mutex);
 	playback_wake();
 }
@@ -4569,6 +4723,21 @@ void audio_set_output_device(const char *pcm) {
 
 	if (strcmp(before, after) != 0) {
 		fprintf(stderr, "audio[%ld]: the output moves from '%s' to '%s'\n", log_ms(), before, after);
+		if (strcmp(after, AUDIO_DEFAULT_PCM) == 0) {
+			pthread_mutex_lock(&audio_mutex);
+			bool was_playing = (playback_status == AUDIO_STATUS_PLAYING && current_filepath[0] != '\0');
+			char reopen_path[512];
+			double reopen_pos = progress_current_secs;
+			if (was_playing) {
+				snprintf(reopen_path, sizeof(reopen_path), "%s", current_filepath);
+			}
+			hold_flush_request = true;
+			pthread_cond_broadcast(&audio_cond);
+			pthread_mutex_unlock(&audio_mutex);
+			if (was_playing) {
+				audio_play_at(reopen_path, reopen_pos);
+			}
+		}
 	}
 }
 

@@ -47,7 +47,7 @@ static theme_palette_t palette_light = {
 	.cover_bg = LV_COLOR_MAKE(224, 226, 230),
 	.text_primary = LV_COLOR_MAKE(50, 50, 50),
 	.text_secondary = LV_COLOR_MAKE(115, 115, 115),
-	.accent = LV_COLOR_MAKE(53, 132, 228),
+	.accent = LV_COLOR_MAKE(0, 240, 255), // neon cyan (#00f0ff)
 	.dark = false,
 };
 
@@ -70,7 +70,7 @@ static theme_palette_t *active = &palette_dark;
 // The accent presets, Adwaita's named accents, ordered as requested: blue
 // (the default), then warm to cool -- orange, yellow, green, purple, pink.
 static const lv_color_t ACCENT_COLORS[THEME_ACCENT_COUNT] = {
-	LV_COLOR_MAKE(53, 132, 228), // blue (#3584e4, the default)
+	LV_COLOR_MAKE(0, 240, 255), // neon cyan (#00f0ff, the default)
 	LV_COLOR_MAKE(255, 120, 0),  // orange (#ff7800)
 	LV_COLOR_MAKE(252, 238, 10), // neon yellow (#fcee0a)
 	LV_COLOR_MAKE(46, 194, 126), // green (#2ec27e)

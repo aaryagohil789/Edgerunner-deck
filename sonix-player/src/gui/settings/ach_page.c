@@ -72,14 +72,16 @@ static void refresh_page(void) {
 		}
 		ach_badge_row_t *row = &g_rows[i];
 		if (unlocked) {
-			lv_obj_set_style_border_color(row->card, ACH_ACID_YELLOW, 0);
+			/* Red translucent cyberpunk overlay mask on completed achievements */
+			lv_obj_set_style_border_color(row->card, ACH_EDGERUNNER_RED, 0);
 			lv_obj_set_style_border_opa(row->card, LV_OPA_COVER, 0);
-			lv_obj_set_style_bg_color(row->card, ACH_CARD_BG, 0);
-			lv_obj_set_style_bg_opa(row->card, LV_OPA_COVER, 0);
+			lv_obj_set_style_bg_color(row->card, ACH_EDGERUNNER_RED, 0);
+			lv_obj_set_style_bg_opa(row->card, LV_OPA_20, 0);
+			lv_obj_set_style_blur_radius(row->card, 0, 0);
 			lv_label_set_text(row->marker, "[X]");
 			lv_obj_set_style_text_color(row->marker, ACH_ACID_YELLOW, 0);
 			lv_obj_set_style_text_color(row->title, ACH_NEON_CYAN, 0);
-			lv_obj_set_style_text_color(row->desc, ACH_TEXT_DESC, 0);
+			lv_obj_set_style_text_color(row->desc, lv_color_hex(0xE8F0F8), 0);
 		} else {
 			lv_obj_set_style_border_color(row->card, ACH_BORDER_DIM, 0);
 			lv_obj_set_style_border_opa(row->card, LV_OPA_70, 0);

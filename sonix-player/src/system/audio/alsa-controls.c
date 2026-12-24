@@ -3,6 +3,7 @@
 #include "src/system/audio/audio.h"
 #include "src/system/bluetooth/bluetooth.h"
 #include "src/system/core/config.h"
+#include "src/system/core/cyberware.h"
 #include "src/system/audio/swvolume.h"
 #include "src/system/audio/usbaudio.h"
 #include "src/system/core/utils.h"
@@ -1034,6 +1035,13 @@ void volume_profile_set_output(volume_output_t out) {
 	int wanted = level[out];
 	if (wanted < 0) {
 		wanted = current_percent; // no level for this output yet: keep the one in hand
+	}
+	if (out != VOLUME_OUTPUT_BLUETOOTH) {
+		cyberware_cfg_t *cw = cyberware_cfg();
+		if (cw->safe_cap_enabled && wanted > cw->safe_cap_vol) {
+			wanted = cw->safe_cap_vol;
+			level[out] = wanted;
+		}
 	}
 	printf("volume: %s -> %s, %d%%\n", PROFILE_NAMES[leaving], PROFILE_NAMES[out], wanted);
 	set_volume_percent(wanted);

@@ -1790,7 +1790,7 @@ static void build_playback_page(gui_config_t *cfg) {
 		lv_obj_add_state(remember_track_switch, LV_STATE_CHECKED);
 	}
 	settingsrow_toggle(container, "musicsettings_remember_volume", &remember_volume_switch, remember_volume_cb);
-	if (config_get_int("player", "remember_volume", 0)) {
+	if (config_get_int("player", "remember_volume", 1)) {
 		lv_obj_add_state(remember_volume_switch, LV_STATE_CHECKED);
 	}
 

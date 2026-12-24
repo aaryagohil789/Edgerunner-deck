@@ -51,7 +51,7 @@
 #include "src/system/remote/sonixlink.h"
 #include "src/system/net/wifi.h"
 
-#define PANEL_ANIM_MS 180
+#define PANEL_ANIM_MS 145
 #define PANEL_POLL_MS 700
 
 // Four round quick controls to a line. Four at 88 px plus their gaps is 394,
@@ -395,7 +395,10 @@ static void refresh_now_playing_card(void) {
 	lv_obj_set_style_image_recolor(np_play_icon, theme()->accent, 0);
 	lv_obj_set_style_image_recolor_opa(np_play_icon, LV_OPA_COVER, 0);
 	if (np_play_btn) {
-		lv_obj_set_style_bg_color(np_play_btn, theme()->dark ? lv_color_white() : theme()->surface_pressed, 0);
+		lv_obj_set_style_bg_color(np_play_btn, lv_color_hex(0x0A0E14), 0);
+		lv_obj_set_style_bg_opa(np_play_btn, LV_OPA_80, 0);
+		lv_obj_set_style_border_width(np_play_btn, 1, 0);
+		lv_obj_set_style_border_color(np_play_btn, lv_color_hex(0x00F0FF), 0);
 	}
 
 	// On a radio the star is about the station and lives in the radio database:
@@ -495,8 +498,11 @@ static void restore_topbar(void) {
 static void hide_when_parked_cb(lv_anim_t *a) {
 	(void)a;
 	if (!panel_open) {
+		lv_timer_pause(poll_timer);
 		lv_obj_set_hidden(veil, true);
 		restore_topbar();
+	} else {
+		lv_timer_resume(poll_timer);
 	}
 }
 
@@ -505,8 +511,11 @@ static void panel_slide_to(int y, bool animate) {
 	if (!animate) {
 		lv_obj_set_y(panel, y);
 		if (!panel_open) {
+			lv_timer_pause(poll_timer);
 			lv_obj_set_hidden(veil, true);
 			restore_topbar();
+		} else {
+			lv_timer_resume(poll_timer);
 		}
 		return;
 	}
@@ -615,18 +624,6 @@ static void panel_prepare(void) {
 		value = max;
 	}
 	lv_slider_set_value(brightness_slider, (int32_t)value, LV_ANIM_OFF);
-	lv_obj_set_style_bg_color(brightness_slider, lv_color_hex(0x00F0FF), LV_PART_MAIN);
-	lv_obj_set_style_bg_opa(brightness_slider, LV_OPA_20, LV_PART_MAIN);
-	lv_obj_set_style_radius(brightness_slider, 1, LV_PART_MAIN);
-	lv_obj_set_style_bg_color(brightness_slider, lv_color_hex(0x00F0FF), LV_PART_INDICATOR);
-	lv_obj_set_style_bg_opa(brightness_slider, LV_OPA_COVER, LV_PART_INDICATOR);
-	lv_obj_set_style_radius(brightness_slider, 1, LV_PART_INDICATOR);
-	lv_obj_set_style_bg_color(brightness_slider, lv_color_hex(0x00F0FF), LV_PART_KNOB);
-	lv_obj_set_style_bg_opa(brightness_slider, LV_OPA_COVER, LV_PART_KNOB);
-	lv_obj_set_style_border_color(brightness_slider, lv_color_hex(0xFCEE0A), LV_PART_KNOB);
-	lv_obj_set_style_border_width(brightness_slider, 2, LV_PART_KNOB);
-	lv_obj_set_style_radius(brightness_slider, 2, LV_PART_KNOB);
-	lv_obj_set_style_pad_all(brightness_slider, 3, LV_PART_KNOB);
 	// The sheet is built once at startup, so the knob outline has to be reapplied
 	// for whichever theme is live now; otherwise it keeps the ring (or lack of
 	// one) it was created with.
@@ -677,7 +674,6 @@ void quickpanel_open(void) {
 	}
 	panel_open = true;
 	panel_prepare();
-	lv_timer_resume(poll_timer);
 	panel_slide_to(0, true);
 }
 
@@ -1986,11 +1982,11 @@ static lv_obj_t *make_card(lv_obj_t *parent, int width, int height, int top_y) {
 	lv_obj_set_size(card, width, height);
 	lv_obj_align(card, LV_ALIGN_TOP_MID, 0, top_y);
 	lv_obj_add_style(card, &theme_style_card, 0);
-	lv_obj_set_style_bg_color(card, lv_color_hex(0x050C12), 0);
-	lv_obj_set_style_bg_opa(card, LV_OPA_40, 0);
+	lv_obj_set_style_bg_color(card, lv_color_hex(0x0E141D), 0);
+	lv_obj_set_style_bg_opa(card, LV_OPA_COVER, 0);
 	lv_obj_set_style_radius(card, 4, 0);
 	lv_obj_set_style_border_color(card, lv_color_hex(0x00F0FF), 0);
-	lv_obj_set_style_border_opa(card, LV_OPA_40, 0);
+	lv_obj_set_style_border_opa(card, LV_OPA_COVER, 0);
 	lv_obj_set_style_border_width(card, 1, 0);
 	lv_obj_set_style_shadow_width(card, 0, 0);
 	lv_obj_set_style_pad_all(card, CARD_PADDING, 0);
@@ -2020,9 +2016,10 @@ void quickpanel_init(gui_config_t *cfg) {
 	lv_obj_set_size(panel, cfg->screen_width, panel_h);
 	lv_obj_set_pos(panel, 0, -panel_h);
 	lv_obj_add_style(panel, &theme_style_screen, 0);
-	lv_obj_set_style_bg_opa(panel, LV_OPA_40, 0);
-	lv_obj_set_style_blur_radius(panel, 10, 0);
-	lv_obj_set_style_blur_backdrop(panel, true, 0);
+	lv_obj_set_style_bg_color(panel, lv_color_hex(0x0A0E14), 0);
+	lv_obj_set_style_bg_opa(panel, LV_OPA_90, 0);
+	lv_obj_set_style_blur_backdrop(panel, false, 0);
+	lv_obj_set_style_blur_radius(panel, 0, 0);
 	lv_obj_set_style_radius(panel, 0, 0);
 	lv_obj_set_style_border_width(panel, 0, 0);
 	lv_obj_set_style_pad_hor(panel, cfg->padding, 0);
@@ -2199,6 +2196,13 @@ void quickpanel_init(gui_config_t *cfg) {
 	lv_obj_set_style_radius(brightness_slider, 1, LV_PART_MAIN);
 	lv_obj_set_style_bg_color(brightness_slider, lv_color_hex(0x00F0FF), LV_PART_INDICATOR);
 	lv_obj_set_style_bg_opa(brightness_slider, LV_OPA_COVER, LV_PART_INDICATOR);
+	lv_obj_set_style_radius(brightness_slider, 1, LV_PART_INDICATOR);
+	lv_obj_set_style_bg_color(brightness_slider, lv_color_hex(0x00F0FF), LV_PART_KNOB);
+	lv_obj_set_style_bg_opa(brightness_slider, LV_OPA_COVER, LV_PART_KNOB);
+	lv_obj_set_style_border_color(brightness_slider, lv_color_hex(0xFCEE0A), LV_PART_KNOB);
+	lv_obj_set_style_border_width(brightness_slider, 2, LV_PART_KNOB);
+	lv_obj_set_style_radius(brightness_slider, 2, LV_PART_KNOB);
+	lv_obj_set_style_pad_all(brightness_slider, 3, LV_PART_KNOB);
 	lv_obj_set_style_radius(brightness_slider, 1, LV_PART_INDICATOR);
 	lv_obj_set_style_bg_color(brightness_slider, lv_color_hex(0x00F0FF), LV_PART_KNOB);
 	lv_obj_set_style_bg_opa(brightness_slider, LV_OPA_COVER, LV_PART_KNOB);

@@ -37,6 +37,7 @@
 #include "src/system/streaming/radio.h"
 #include "src/system/audio/audio.h"
 #include "src/system/achievements.h" /* achievements */
+#include "src/system/core/cyberware.h"
 #include "src/system/audio/readahead.h"
 #include "src/system/playback/audiobook.h"
 #include "src/system/playback/device_state.h"
@@ -98,6 +99,8 @@ static lv_obj_t *queue_position_label;
 static lv_obj_t *repeat_btn_icon;
 static lv_obj_t *shuffle_btn_obj;
 static lv_obj_t *shuffle_btn_icon;
+static lv_obj_t *loadout_btn_obj;
+static lv_obj_t *loadout_btn_label;
 static const bool hud_fixed_layout = true;
 
 static void hud_format_cyber_text(const char *src, char *dst, size_t dst_sz,
@@ -3689,7 +3692,17 @@ static void update_qobuz_badge(void);
 // Refreshes the now-playing info (title + artist) from the current
 // device state and resets the per-track length cache. Used both when the user
 // picks a file and when playback auto-advances to a new track.
+static void update_loadout_pill(void);
+
 static void refresh_now_playing(void) {
+	update_loadout_pill();
+	double rpos = -1.0;
+	if (device_state_take_resume_toast(&rpos)) {
+		int secs = (int)rpos;
+		char msg[48];
+		snprintf(msg, sizeof(msg), "Resumed %02d:%02d", secs / 60, secs % 60);
+		toast_plain(msg);
+	}
 	current_total_length = 0; // unknown until the playback thread reports it
 
 	// The library lists carry an accent mark on the playing track (and on the
@@ -3944,9 +3957,19 @@ static void update_fav_button(void) {
 	// colour again".
 	if (starred) {
 		lv_image_set_src(fav_btn_icon, &icon_star_filled);
+	if (repeat_btn_icon) {
+		lv_image_set_src(repeat_btn_icon, &icon_star_filled);
+		lv_obj_set_style_image_recolor(repeat_btn_icon, HUD_ACID_YELLOW, 0);
+		lv_obj_set_style_opa(repeat_btn_icon, LV_OPA_COVER, 0);
+	}
 		lv_obj_set_style_image_recolor(fav_btn_icon, lv_color_make(246, 211, 45), 0); // Adwaita yellow
 	} else {
 		lv_image_set_src(fav_btn_icon, &icon_star);
+	if (repeat_btn_icon) {
+		lv_image_set_src(repeat_btn_icon, &icon_star);
+		lv_obj_set_style_image_recolor(repeat_btn_icon, HUD_ACID_YELLOW, 0);
+		lv_obj_set_style_opa(repeat_btn_icon, LV_OPA_30, 0);
+	}
 		lv_obj_set_style_image_recolor(fav_btn_icon, layout_alt_now ? alt_ink() : lv_color_make(150, 150, 150), 0);
 	}
 	lv_obj_set_style_image_recolor_opa(fav_btn_icon, LV_OPA_COVER, 0);
@@ -4242,12 +4265,41 @@ static void update_shuffle_button(void) {
 	if (!shuffle_btn_icon) {
 		return;
 	}
-	playback_mode_t m = playlist_get_mode();
-	bool on = (m == PLAYBACK_MODE_SHUFFLE || m == PLAYBACK_MODE_SHUFFLE_REPEAT);
-	lv_image_set_src(shuffle_btn_icon, &icon_shuffle);
-	lv_obj_set_style_image_recolor(shuffle_btn_icon, HUD_ACID_YELLOW, 0);
+	const lv_image_dsc_t *icon = &icon_repeat_off;
+	lv_color_t color = HUD_CYAN;
+	lv_opa_t opa = LV_OPA_40;
+	switch (playlist_get_mode()) {
+	case PLAYBACK_MODE_REPEAT_ALL:
+		icon = &icon_repeat_all;
+		color = HUD_CYAN;
+		opa = LV_OPA_COVER;
+		break;
+	case PLAYBACK_MODE_REPEAT_ONE:
+		icon = &icon_repeat_one;
+		color = HUD_ACID_YELLOW;
+		opa = LV_OPA_COVER;
+		break;
+	case PLAYBACK_MODE_SHUFFLE:
+		icon = &icon_shuffle;
+		color = HUD_CYAN;
+		opa = LV_OPA_COVER;
+		break;
+	case PLAYBACK_MODE_SHUFFLE_REPEAT:
+		icon = &icon_shuffle;
+		color = HUD_ACID_YELLOW;
+		opa = LV_OPA_COVER;
+		break;
+	case PLAYBACK_MODE_NORMAL:
+	default:
+		icon = &icon_repeat_off;
+		color = HUD_CYAN;
+		opa = LV_OPA_40;
+		break;
+	}
+	lv_image_set_src(shuffle_btn_icon, icon);
+	lv_obj_set_style_image_recolor(shuffle_btn_icon, color, 0);
 	lv_obj_set_style_image_recolor_opa(shuffle_btn_icon, LV_OPA_COVER, 0);
-	lv_obj_set_style_opa(shuffle_btn_icon, on ? LV_OPA_COVER : LV_OPA_40, 0);
+	lv_obj_set_style_opa(shuffle_btn_icon, opa, 0);
 }
 
 static void update_repeat_button(void) {
@@ -4273,10 +4325,14 @@ static void update_repeat_button(void) {
 		opa = LV_OPA_40;
 		break;
 	}
-	lv_image_set_src(repeat_btn_icon, icon);
+	/* Old Repeat slot now displays the Acid Yellow Favorites icon */
+	const void *fav_src = fav_btn_icon ? lv_image_get_src(fav_btn_icon) : &icon_star;
+	bool is_fav = (fav_src == &icon_star_filled);
+	lv_image_set_src(repeat_btn_icon, is_fav ? &icon_star_filled : &icon_star);
 	lv_obj_set_style_image_recolor(repeat_btn_icon, HUD_ACID_YELLOW, 0);
 	lv_obj_set_style_image_recolor_opa(repeat_btn_icon, LV_OPA_COVER, 0);
-	lv_obj_set_style_opa(repeat_btn_icon, opa, 0);
+	lv_obj_set_style_opa(repeat_btn_icon, is_fav ? LV_OPA_COVER : LV_OPA_30, 0);
+	(void)icon; (void)opa;
 	update_shuffle_button();
 }
 
@@ -4306,6 +4362,7 @@ static void handle_track_finished(void) {
 	}
 
 	achievements_on_track_finished(path); /* achievements */
+	cyberware_pos_clear(path);
 	if (device_state_advance_auto(NULL, 0)) {
 		refresh_now_playing();
 	} else {
@@ -4448,8 +4505,77 @@ static void update_progress(void) {
 	device_state_remember_note();
 }
 
+#define PLAY_STOP_HOLD_MS 3000
+static bool play_btn_long_pressed;
+static lv_timer_t *play_hold_timer;
+
+static void play_hold_cancel(void) {
+	if (play_hold_timer) {
+		lv_timer_delete(play_hold_timer);
+		play_hold_timer = NULL;
+	}
+}
+
+static void play_hold_timer_cb(lv_timer_t *t) {
+	(void)t;
+	play_hold_timer = NULL;
+	play_btn_long_pressed = true;
+	if (radio_is_active()) {
+		radio_stop();
+		player_refresh_now_playing();
+		return;
+	}
+	player_stop_and_unload(true);
+}
+
+void player_stop_and_unload(bool show_toast) {
+	device_state_unload();
+	if (cover_release_cb) {
+		cover_release_cb();
+	}
+	if (cover_img) {
+		lv_image_set_src(cover_img, NULL);
+	}
+	if (player_menu) {
+		lv_obj_set_style_bg_image_src(player_menu, NULL, 0);
+	}
+	lyrics_bg_forget();
+	if (layout_studio_now && studio_bg) {
+		lv_image_set_src(studio_bg, NULL);
+	}
+	cover_free(&current_cover);
+	cover_free(&current_backdrop);
+	bar_over_player_update();
+	cover_show(false);
+	if (layout_studio_now) {
+		studio_refresh_cover();
+	}
+	player_refresh_now_playing();
+	apply_playback_status(AUDIO_STATUS_STOPPED);
+	if (show_toast) {
+		toast_plain("STOPPED & UNLOADED");
+	}
+}
+
 static void play_btn_event_cb(lv_event_t *e) {
-	(void)e;
+	lv_event_code_t code = lv_event_get_code(e);
+	if (code == LV_EVENT_PRESSED) {
+		play_btn_long_pressed = false;
+		play_hold_cancel();
+		play_hold_timer = lv_timer_create(play_hold_timer_cb, PLAY_STOP_HOLD_MS, NULL);
+		if (play_hold_timer) {
+			lv_timer_set_repeat_count(play_hold_timer, 1);
+		}
+		return;
+	}
+	if (code == LV_EVENT_RELEASED || code == LV_EVENT_PRESS_LOST || code == LV_EVENT_DELETE) {
+		play_hold_cancel();
+		return;
+	}
+	if (play_btn_long_pressed) {
+		play_btn_long_pressed = false;
+		return;
+	}
 
 	// A live stream has no position to come back to, so this is a stop, not a
 	// pause: the connection goes, the station stays on screen, and pressing
@@ -4547,14 +4673,76 @@ void player_screen_next(void) {
 	update_progress();
 }
 
+/* On-screen Next/Prev accelerated scrubbing (1x -> 5x -> 15x) */
+#define TOUCH_SCRUB_HOLD_MS   500U
+#define TOUCH_SCRUB_REPEAT_MS 250U
+#define TOUCH_SCRUB_STEP_SECS 5.0
+
+static lv_timer_t *touch_scrub_timer;
+static uint32_t touch_scrub_start_ms;
+static int touch_scrub_dir; /* -1 prev, +1 next */
+static bool touch_scrub_active;
+
+static void touch_scrub_stop(bool commit) {
+	if (touch_scrub_timer) {
+		lv_timer_delete(touch_scrub_timer);
+		touch_scrub_timer = NULL;
+	}
+	if (commit && touch_scrub_active) {
+		device_state_scrub_commit();
+		update_progress();
+	}
+	touch_scrub_dir = 0;
+}
+
+static void touch_scrub_timer_cb(lv_timer_t *t) {
+	(void)t;
+	device_state_t state;
+	device_state_get(&state);
+	if (state.live || state.progress_total_secs <= 0) {
+		touch_scrub_stop(false);
+		return;
+	}
+	uint32_t hold_ms = lv_tick_elaps(touch_scrub_start_ms);
+	double mult = (hold_ms > 5000U) ? 15.0 : (hold_ms >= 2000U ? 5.0 : 1.0);
+	double delta = TOUCH_SCRUB_STEP_SECS * mult * (double)touch_scrub_dir;
+	touch_scrub_active = true;
+	device_state_scrub_by(delta);
+	update_progress();
+	if (touch_scrub_timer) {
+		lv_timer_set_period(touch_scrub_timer, TOUCH_SCRUB_REPEAT_MS);
+	}
+}
+
+static void transport_scrub_event_cb(lv_event_t *e, int dir) {
+	lv_event_code_t code = lv_event_get_code(e);
+	if (code == LV_EVENT_PRESSED) {
+		touch_scrub_stop(false);
+		touch_scrub_dir = dir;
+		touch_scrub_active = false;
+		touch_scrub_start_ms = lv_tick_get();
+		touch_scrub_timer = lv_timer_create(touch_scrub_timer_cb, TOUCH_SCRUB_HOLD_MS, NULL);
+	} else if (code == LV_EVENT_RELEASED || code == LV_EVENT_PRESS_LOST || code == LV_EVENT_DELETE) {
+		touch_scrub_stop(true);
+	} else if (code == LV_EVENT_CLICKED) {
+		if (touch_scrub_active) {
+			touch_scrub_active = false;
+			return;
+		}
+		if (dir < 0) {
+			player_screen_prev();
+		} else {
+			player_screen_next();
+		}
+	}
+}
+
 static void prev_btn_event_cb(lv_event_t *e) {
-	(void)e;
-	player_screen_prev();
+	transport_scrub_event_cb(e, -1);
 }
 
 static void next_btn_event_cb(lv_event_t *e) {
-	(void)e;
-	player_screen_next();
+	transport_scrub_event_cb(e, 1);
 }
 
 // --- hardware transport keys ---
@@ -4684,31 +4872,54 @@ static void more_btn_event_cb(lv_event_t *e) {
 
 // Steps to the next playback mode: normal, loop the queue, loop the track,
 // shuffle once through, shuffle round and round.
+static void update_loadout_pill(void) {
+	if (!loadout_btn_label) {
+		return;
+	}
+	const cyberware_loadout_t *lo = cyberware_loadout_info(cyberware_get_loadout_idx());
+	lv_label_set_text(loadout_btn_label, lo->short_label);
+}
+
+static void loadout_btn_event_cb(lv_event_t *e) {
+	(void)e;
+	int next = (cyberware_get_loadout_idx() + 1) % CYBERWARE_LOADOUT_COUNT;
+	cyberware_apply_loadout(next);
+	update_loadout_pill();
+	const cyberware_loadout_t *lo = cyberware_loadout_info(next);
+	char msg[72];
+	snprintf(msg, sizeof(msg), "%s · %s · Cap %d%%",
+	         lo->name, lo->high_gain ? "High" : "Low", lo->safe_cap_vol);
+	toast_plain(msg);
+}
+
 static void shuffle_btn_event_cb(lv_event_t *e) {
 	(void)e;
 	playback_mode_t m = playlist_get_mode();
 	playback_mode_t next;
 	switch (m) {
-	case PLAYBACK_MODE_SHUFFLE:
-		next = PLAYBACK_MODE_NORMAL;
-		break;
-	case PLAYBACK_MODE_SHUFFLE_REPEAT:
+	/* Combined Repeat/Shuffle cycle preserving all 5 modes */
+	case PLAYBACK_MODE_NORMAL:
 		next = PLAYBACK_MODE_REPEAT_ALL;
 		break;
 	case PLAYBACK_MODE_REPEAT_ALL:
+		next = PLAYBACK_MODE_REPEAT_ONE;
+		break;
 	case PLAYBACK_MODE_REPEAT_ONE:
+		next = PLAYBACK_MODE_SHUFFLE;
+		break;
+	case PLAYBACK_MODE_SHUFFLE:
 		next = PLAYBACK_MODE_SHUFFLE_REPEAT;
 		break;
-	case PLAYBACK_MODE_NORMAL:
+	case PLAYBACK_MODE_SHUFFLE_REPEAT:
 	default:
-		next = PLAYBACK_MODE_SHUFFLE;
+		next = PLAYBACK_MODE_NORMAL;
 		break;
 	}
 	playlist_set_mode(next);
 	update_repeat_button();
 }
 
-static void repeat_btn_event_cb(lv_event_t *e) {
+static void __attribute__((unused)) repeat_btn_event_cb(lv_event_t *e) {
 	(void)e;
 	playback_mode_t m = playlist_get_mode();
 	playback_mode_t next;
@@ -5642,7 +5853,7 @@ void player_init(gui_config_t *cfg) {
 	lv_obj_set_style_border_width(repeat_btn, 0, 0);
 	lv_obj_set_style_shadow_width(repeat_btn, 0, 0);
 	lv_obj_set_style_pad_all(repeat_btn, 0, 0);
-	lv_obj_add_event_cb(repeat_btn, repeat_btn_event_cb, LV_EVENT_CLICKED, NULL);
+	lv_obj_add_event_cb(repeat_btn, fav_btn_event_cb, LV_EVENT_CLICKED, NULL);
 	lv_obj_set_ext_click_area(repeat_btn, 4);
 
 	repeat_btn_icon = lv_image_create(repeat_btn);
@@ -5673,11 +5884,30 @@ void player_init(gui_config_t *cfg) {
 	lv_obj_center(speed_btn_icon);
 	update_speed_button();
 
-	// Row 2 Right (screen y=723..753, x=318..422): Vertical dots options
+	// Row 2 Right (screen y=723..753, x=318..422): Cyberware Loadout pill + Vertical dots options
+	lv_obj_t *loadout_btn = lv_btn_create(player_controls_buttons);
+	loadout_btn_obj = loadout_btn;
+	lv_obj_set_pos(loadout_btn, 318, 75);
+	lv_obj_set_size(loadout_btn, 68, 30);
+	lv_obj_set_style_radius(loadout_btn, 0, 0);
+	lv_obj_set_style_bg_opa(loadout_btn, LV_OPA_TRANSP, 0);
+	lv_obj_set_style_bg_color(loadout_btn, HUD_ACID_YELLOW, LV_STATE_PRESSED);
+	lv_obj_set_style_bg_opa(loadout_btn, LV_OPA_20, LV_STATE_PRESSED);
+	lv_obj_set_style_border_width(loadout_btn, 0, 0);
+	lv_obj_set_style_shadow_width(loadout_btn, 0, 0);
+	lv_obj_set_style_pad_all(loadout_btn, 0, 0);
+	lv_obj_add_event_cb(loadout_btn, loadout_btn_event_cb, LV_EVENT_CLICKED, NULL);
+	lv_obj_set_ext_click_area(loadout_btn, 4);
+
+	loadout_btn_label = lv_label_create(loadout_btn);
+	lv_obj_set_style_text_color(loadout_btn_label, HUD_ACID_YELLOW, 0);
+	lv_obj_center(loadout_btn_label);
+	update_loadout_pill();
+
 	lv_obj_t *more_btn = lv_btn_create(player_controls_buttons);
 	more_btn_obj = more_btn;
-	lv_obj_set_pos(more_btn, 318, 75);
-	lv_obj_set_size(more_btn, 104, 30);
+	lv_obj_set_pos(more_btn, 390, 75);
+	lv_obj_set_size(more_btn, 32, 30);
 	lv_obj_set_style_radius(more_btn, 0, 0);
 	lv_obj_set_style_bg_opa(more_btn, LV_OPA_TRANSP, 0);
 	lv_obj_set_style_bg_color(more_btn, HUD_ACID_YELLOW, LV_STATE_PRESSED);
@@ -5717,6 +5947,10 @@ void player_init(gui_config_t *cfg) {
 	lv_obj_set_style_image_recolor(prev_icon, HUD_ACID_YELLOW, 0);
 	lv_obj_set_style_image_recolor_opa(prev_icon, LV_OPA_COVER, 0);
 	lv_obj_center(prev_icon);
+	lv_obj_add_event_cb(prev_btn, prev_btn_event_cb, LV_EVENT_PRESSED, NULL);
+	lv_obj_add_event_cb(prev_btn, prev_btn_event_cb, LV_EVENT_RELEASED, NULL);
+	lv_obj_add_event_cb(prev_btn, prev_btn_event_cb, LV_EVENT_PRESS_LOST, NULL);
+	lv_obj_add_event_cb(prev_btn, prev_btn_event_cb, LV_EVENT_DELETE, NULL);
 	lv_obj_add_event_cb(prev_btn, prev_btn_event_cb, LV_EVENT_CLICKED, NULL);
 	lv_obj_set_style_opa(prev_btn, LV_OPA_40, LV_STATE_DISABLED);
 
@@ -5732,6 +5966,10 @@ void player_init(gui_config_t *cfg) {
 	lv_obj_set_style_shadow_width(play_btn, 0, 0);
 	lv_obj_set_style_pad_all(play_btn, 0, 0);
 	lv_obj_set_ext_click_area(play_btn, 4);
+	lv_obj_add_event_cb(play_btn, play_btn_event_cb, LV_EVENT_PRESSED, NULL);
+	lv_obj_add_event_cb(play_btn, play_btn_event_cb, LV_EVENT_RELEASED, NULL);
+	lv_obj_add_event_cb(play_btn, play_btn_event_cb, LV_EVENT_PRESS_LOST, NULL);
+	lv_obj_add_event_cb(play_btn, play_btn_event_cb, LV_EVENT_DELETE, NULL);
 	lv_obj_add_event_cb(play_btn, play_btn_event_cb, LV_EVENT_CLICKED, NULL);
 	lv_obj_set_style_opa(play_btn, LV_OPA_40, LV_STATE_DISABLED);
 
@@ -5759,6 +5997,10 @@ void player_init(gui_config_t *cfg) {
 	lv_obj_set_style_image_recolor(next_icon, HUD_ACID_YELLOW, 0);
 	lv_obj_set_style_image_recolor_opa(next_icon, LV_OPA_COVER, 0);
 	lv_obj_center(next_icon);
+	lv_obj_add_event_cb(next_btn, next_btn_event_cb, LV_EVENT_PRESSED, NULL);
+	lv_obj_add_event_cb(next_btn, next_btn_event_cb, LV_EVENT_RELEASED, NULL);
+	lv_obj_add_event_cb(next_btn, next_btn_event_cb, LV_EVENT_PRESS_LOST, NULL);
+	lv_obj_add_event_cb(next_btn, next_btn_event_cb, LV_EVENT_DELETE, NULL);
 	lv_obj_add_event_cb(next_btn, next_btn_event_cb, LV_EVENT_CLICKED, NULL);
 	lv_obj_set_style_opa(next_btn, LV_OPA_40, LV_STATE_DISABLED);
 

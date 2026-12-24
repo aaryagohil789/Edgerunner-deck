@@ -6,6 +6,7 @@
 #include "lvgl/lvgl.h"
 
 #include "src/gui/settings/ach_page.h" /* achievements */
+#include "src/system/core/cyberware.h"
 #include "src/gui/settings/appearance.h"
 #include "src/gui/settings/ccsettings.h"
 #include "src/gui/shell/confirm.h"
@@ -551,6 +552,76 @@ static void build_screenshot_card(lv_obj_t *container) {
 	}
 }
 
+static lv_obj_t *cw_lock_screen;
+static lv_obj_t *cw_lock_marks[3];
+
+static const char *cw_lock_name(int p) {
+	switch (p) {
+	case 1: return "STEALTH";
+	case 2: return "NETRUNNER";
+	default: return "OFF";
+	}
+}
+
+static void cw_lock_refresh_marks(void) {
+	int cur = cyberware_get_lock_profile();
+	for (int i = 0; i < 3; i++) {
+		if (cw_lock_marks[i]) {
+			lv_obj_set_hidden(cw_lock_marks[i], i != cur);
+		}
+	}
+}
+
+static void cw_lock_select_cb(lv_event_t *e) {
+	if (switcher_back_drag_active()) {
+		return;
+	}
+	int mode = (int)(intptr_t)lv_event_get_user_data(e);
+	cyberware_set_lock_profile(mode);
+	cw_lock_refresh_marks();
+}
+
+static void cw_lock_loaded_cb(lv_event_t *e) {
+	(void)e;
+	cw_lock_refresh_marks();
+}
+
+static void cw_lock_page_build(gui_config_t *cfg) {
+	if (cw_lock_screen) {
+		return;
+	}
+	cw_lock_screen = lv_obj_create(NULL);
+	lv_obj_add_style(cw_lock_screen, &theme_style_screen, 0);
+
+	lv_obj_t *page = settingsrow_page(cw_lock_screen, cfg, "Lock Profile");
+	for (int i = 0; i < 3; i++) {
+		lv_obj_t *row = settingsrow_action(page, "", cw_lock_select_cb, (void *)(intptr_t)i);
+		lv_label_set_text(settingsrow_name_label(row), cw_lock_name(i));
+		settingsrow_name_lines(row, 1);
+
+		lv_obj_t *mark = lv_label_create(row);
+		lv_label_set_text(mark, "ACTIVE");
+		lv_obj_set_style_text_font(mark, &font_ui_18, 0);
+		lv_obj_set_style_text_color(mark, i == 0 ? lv_color_hex(0x00F0FF) : lv_color_hex(0xFCEE0A), 0);
+		lv_obj_set_style_text_opa(mark, LV_OPA_COVER, 0);
+		lv_obj_align(mark, LV_ALIGN_RIGHT_MID, 0, 0);
+		cw_lock_marks[i] = mark;
+	}
+	cw_lock_refresh_marks();
+	lv_obj_add_event_cb(cw_lock_screen, cw_lock_loaded_cb, LV_EVENT_SCREEN_LOADED, NULL);
+	switcher_attach_back_gesture(cw_lock_screen);
+}
+
+static void cw_beeps_toggle_cb(lv_event_t *e) {
+	lv_obj_t *sw = lv_event_get_target(e);
+	cyberware_set_beeps_enabled(lv_obj_has_state(sw, LV_STATE_CHECKED) ? 1 : 0);
+}
+
+static void cw_safecap_toggle_cb(lv_event_t *e) {
+	lv_obj_t *sw = lv_event_get_target(e);
+	cyberware_set_safe_cap_enabled(lv_obj_has_state(sw, LV_STATE_CHECKED) ? 1 : 0);
+}
+
 void settings_init(gui_config_t *cfg) {
 	lv_obj_t *container = settingsrow_page(settings_screen, cfg, "settings");
 
@@ -570,11 +641,31 @@ void settings_init(gui_config_t *cfg) {
 	settingsrow_add(container, "control_centre", NULL, switch_screen_cb, ccsettings_screen);
 	settingsrow_add(container, "settings_keyboard", NULL, switch_screen_cb, keyboard_screen);
 
+	settingsrow_heading(container, "Cyberware");
+	settingsrow_add(container, "Street Cred", NULL, switch_screen_cb, ach_page_screen); /* achievements */
+	cw_lock_page_build(cfg);
+	settingsrow_add(container, "Lock Profile", NULL, switch_screen_cb, cw_lock_screen);
+	lv_obj_t *beeps_sw = NULL;
+	settingsrow_toggle(container, "Blind-Nav Beeps", &beeps_sw, cw_beeps_toggle_cb);
+	if (beeps_sw) {
+		if (cyberware_get_beeps_enabled()) {
+			lv_obj_add_state(beeps_sw, LV_STATE_CHECKED);
+		}
+		lv_obj_set_style_bg_color(beeps_sw, lv_color_hex(0x00F0FF), LV_PART_INDICATOR | LV_STATE_CHECKED);
+	}
+	lv_obj_t *cap_sw = NULL;
+	settingsrow_toggle(container, "Safe-Mode Cap (35%)", &cap_sw, cw_safecap_toggle_cb);
+	if (cap_sw) {
+		if (cyberware_get_safe_cap_enabled()) {
+			lv_obj_add_state(cap_sw, LV_STATE_CHECKED);
+		}
+		lv_obj_set_style_bg_color(cap_sw, lv_color_hex(0x00F0FF), LV_PART_INDICATOR | LV_STATE_CHECKED);
+	}
+
 	settingsrow_heading(container, "settings_section_device");
 	settingsrow_add(container, "date_and_time", NULL, clock_clicked_cb, NULL);
 	settingsrow_add(container, "power", NULL, switch_screen_cb, powersettings_screen);
 	settingsrow_add(container, "system", NULL, switch_screen_cb, systempage_screen);
-	settingsrow_add(container, "Street Cred", NULL, switch_screen_cb, ach_page_screen); /* achievements */
 	// Hidden until the build number in System > Info is tapped five times.
 	// Built regardless, so unlocking is a visibility change rather than a
 	// rebuild of the page.

@@ -27,6 +27,7 @@
 #include "src/system/bluetooth/btlog.h"
 #include "src/system/bluetooth/btplayer.h"
 #include "src/system/audio/audio.h"
+#include "src/system/achievements.h" /* achievements */
 #include "src/system/audio/alsa-controls.h"
 #include "src/system/playback/device_state.h"
 #include "src/system/library/audiobookdb.h"
@@ -35,7 +36,9 @@
 #include "src/system/gearboy/gbdb.h"
 #include "src/system/input/hookclicks.h"
 #include "src/system/input/keymap.h"
+#include "src/system/core/cyberware.h"
 #include "src/system/core/panel.h"
+#include "src/system/playback/playlist.h"
 #include "src/system/streaming/qobuzcache.h"
 #include "src/system/streaming/podcastcache.h"
 #include "src/system/streaming/podcastsubs.h"
@@ -1273,7 +1276,11 @@ static int volume_step_delta(int code) {
 // headphones, and separate, bluealsa attenuates on this side.
 static void apply_volume_step(int code) {
 	device_state_change_volume_percent(volume_step_delta(code));
-	gui_notify_volume(device_state_get_volume_percent());
+	int new_vol = device_state_get_volume_percent();
+	if (code == KEY_VOLUMEUP && new_vol >= 100) {
+		audio_trigger_beep(1100, 25);
+	}
+	gui_notify_volume(new_vol);
 }
 
 // ---------------------------------------------------------------------------
@@ -1496,7 +1503,7 @@ static bool mapped_action_seeks(keymap_button_t button) {
 // and the seek itself happens when the button is let go (device_state.h).
 // Refuses on anything with no position to move along -- a live radio stream has
 // neither a length nor a point to come back to.
-static void seek_step(keymap_button_t button) {
+static void seek_step(keymap_button_t button, uint32_t hold_ms) {
 	keymap_action_t action = effective_action(button);
 	if (action != KEYMAP_ACTION_NEXT && action != KEYMAP_ACTION_PREV) {
 		return;
@@ -1508,7 +1515,9 @@ static void seek_step(keymap_button_t button) {
 		return;
 	}
 
-	device_state_scrub_by((action == KEYMAP_ACTION_NEXT) ? SEEK_STEP_SECONDS : -SEEK_STEP_SECONDS);
+	double mult = (hold_ms > 5000U) ? 15.0 : (hold_ms >= 2000U ? 5.0 : 1.0);
+	double step = SEEK_STEP_SECONDS * mult;
+	device_state_scrub_by((action == KEYMAP_ACTION_NEXT) ? step : -step);
 }
 
 // WHAT REPEATS IS THE ACTION, NOT THE KEY.
@@ -1543,17 +1552,45 @@ static bool key_seeks_held(int code, bool headset) {
 
 static void run_mapped_action(keymap_button_t button);
 
-static void repeat_held(int code, bool headset) {
+static void repeat_held(int code, bool headset, uint32_t hold_ms) {
 	if (headset) {
 		apply_volume_step(code);
 		return;
 	}
 	keymap_button_t button = keymap_button_for_code(code);
 	if (mapped_action_seeks(button)) {
-		seek_step(button);
+		seek_step(button, hold_ms);
 		return;
 	}
 	run_mapped_action(button);
+}
+
+/* #1 Smart Hold-Switch Profiles & #6 Triple-Press Panic Shuffle helpers */
+#define STEALTH_PP_DBL_MS 350U
+#define PANIC_PP_TRIPLE_MS 650U
+#define NETRUNNER_VOL_HOLD_MS 1000U
+
+static void run_panic_shuffle(void) {
+	const char *folder = cyberware_cfg()->panic_folder;
+	if (folder && folder[0]) {
+		playlist_load_folder(folder, NULL);
+	}
+	if (playlist_count() <= 0) {
+		playlist_load_folder("/mnt/sd_0/Music", NULL);
+	}
+	if (playlist_count() <= 0) {
+		playlist_load_folder("/mnt/sd_0", NULL);
+	}
+	if (playlist_count() <= 0) {
+		return;
+	}
+	playlist_set_mode(PLAYBACK_MODE_SHUFFLE);
+	device_state_next(NULL, 0);
+	if (!power_screen_is_on()) {
+		audio_trigger_beep_delayed(880, 25, 150);
+	} else {
+		cyberware_request_panic_toast();
+	}
 }
 
 static void run_mapped_action(keymap_button_t button) {
@@ -1710,6 +1747,14 @@ static void *input_thread_func(void *arg) {
 	uint32_t dbl_until = 0;
 	// The held key has already repeated its action: its release is not a click.
 	bool held_repeated = false;
+	/* Phase C: Smart Hold-Switch (STEALTH/NETRUNNER) & Panic Shuffle state */
+	uint32_t case_pp_ts[3] = {0, 0, 0};
+	int case_pp_count = 0;
+	uint32_t stealth_pp_deadline = 0;
+	bool stealth_pp_pending = false;
+	bool netrunner_vol_deferred = false;
+	bool netrunner_skip_done = false;
+	bool vol_hold_fired[2] = {false, false};
 
 	for (;;) {
 		// The deadline is whatever the held key is waiting for; with nothing
@@ -1717,7 +1762,12 @@ static void *input_thread_func(void *arg) {
 		int timeout = -1;
 		uint32_t now = now_ms();
 
-		if (key_repeats_held(held, info->headset)) {
+		if (netrunner_vol_deferred && held >= 0) {
+			if (!netrunner_skip_done) {
+				uint32_t due = held_since + NETRUNNER_VOL_HOLD_MS;
+				timeout = (int)(due > now ? due - now : 0);
+			}
+		} else if (key_repeats_held(held, info->headset)) {
 			timeout = (int)(next_repeat > now ? next_repeat - now : 0);
 		} else if (held == KEY_POWER && !long_press_done) {
 			uint32_t due = held_since + POWER_LONG_PRESS_MS;
@@ -1734,6 +1784,12 @@ static void *input_thread_func(void *arg) {
 			int dbl_wait = (int)(dbl_until > now ? dbl_until - now : 0);
 			if (timeout < 0 || dbl_wait < timeout) {
 				timeout = dbl_wait;
+			}
+		}
+		if (stealth_pp_pending) {
+			int st_wait = (int)(stealth_pp_deadline > now ? stealth_pp_deadline - now : 0);
+			if (timeout < 0 || st_wait < timeout) {
+				timeout = st_wait;
 			}
 		}
 
@@ -1756,6 +1812,12 @@ static void *input_thread_func(void *arg) {
 				run_hook_gesture(&hook);
 			}
 
+			// STEALTH double-press window expired without a 3rd press: run play/pause toggle.
+			if (stealth_pp_pending && (int32_t)(now - stealth_pp_deadline) >= 0) {
+				stealth_pp_pending = false;
+				gui_notify_key(GUI_KEY_PLAY_PAUSE);
+			}
+
 			// No second click: the double-click button's own action.
 			if (dbl_code >= 0 && (int32_t)(now - dbl_until) >= 0) {
 				int code = dbl_code;
@@ -1770,6 +1832,24 @@ static void *input_thread_func(void *arg) {
 			// already repeating.
 			bool suppressed = combo_active();
 
+			// NETRUNNER: holding case Vol+/Vol- for 1000 ms skips track (screen off).
+			if (netrunner_vol_deferred && held >= 0) {
+				if (!netrunner_skip_done && (int32_t)(now - (held_since + NETRUNNER_VOL_HOLD_MS)) >= 0) {
+					netrunner_skip_done = true;
+					held_repeated = true;
+					if (held == KEY_VOLUMEUP || held == KEY_VOLUMEDOWN) {
+						vol_hold_fired[held == KEY_VOLUMEUP ? 0 : 1] = true;
+					}
+					if (!suppressed) {
+						gui_notify_key(held == KEY_VOLUMEUP ? GUI_KEY_NEXT : GUI_KEY_PREV);
+						if (!power_screen_is_on()) {
+							audio_trigger_beep(880, 20);
+						}
+					}
+				}
+				continue;
+			}
+
 			// The wait may have ended for another deadline than the held key's.
 			if (key_repeats_held(held, info->headset)) {
 				if ((int32_t)(now - next_repeat) < 0) {
@@ -1777,7 +1857,7 @@ static void *input_thread_func(void *arg) {
 				}
 				bool seeking = key_seeks_held(held, info->headset);
 				if (!suppressed) {
-					repeat_held(held, info->headset);
+					repeat_held(held, info->headset, (now >= held_since) ? (now - held_since) : 0U);
 				}
 				if (seeking) {
 					// From here the release has nothing left to do: the press
@@ -1803,7 +1883,7 @@ static void *input_thread_func(void *arg) {
 			break;
 		}
 
-		if (ev.type != EV_KEY) {
+		if (ev.type != EV_KEY || ev.value == 2) {
 			continue;
 		}
 
@@ -1890,7 +1970,41 @@ static void *input_thread_func(void *arg) {
 			// (long), so nothing happens here for it. Next and previous are the
 			// same shape of decision for the same reason: a press that turns
 			// into a hold is a seek, and only a press that does not is a skip.
-			if (dbl_first) {
+			/* #6 Triple-press Panic Shuffle (case KEY_PLAYPAUSE only, <= 650 ms) */
+			if (!info->headset && ev.code == KEY_PLAYPAUSE) {
+				if (case_pp_count < 3) {
+					case_pp_ts[case_pp_count++] = held_since;
+				} else {
+					case_pp_ts[0] = case_pp_ts[1];
+					case_pp_ts[1] = case_pp_ts[2];
+					case_pp_ts[2] = held_since;
+				}
+				if (case_pp_count == 3 && (held_since - case_pp_ts[0]) <= PANIC_PP_TRIPLE_MS) {
+					case_pp_count = 0;
+					stealth_pp_pending = false;
+					run_panic_shuffle();
+					held = -1;
+					continue;
+				}
+			}
+
+			/* #1 Smart Hold-Switch Profiles (when screen is off) */
+			int lock_prof = !power_screen_is_on() ? cyberware_cfg()->lock_profile : 0;
+			if (!info->headset && lock_prof == 1 && ev.code == KEY_PLAYPAUSE) {
+				/* STEALTH: require double-press <= 350 ms; defer briefly so a 3rd press can trigger Panic Shuffle */
+				if (case_pp_count >= 2 && (held_since - case_pp_ts[case_pp_count - 2]) <= STEALTH_PP_DBL_MS) {
+					stealth_pp_pending = true;
+					stealth_pp_deadline = held_since + 250U;
+				}
+				held = -1;
+				continue;
+			}
+			if (!info->headset && lock_prof == 2 && (ev.code == KEY_VOLUMEUP || ev.code == KEY_VOLUMEDOWN)) {
+				/* NETRUNNER: defer case Vol+/Vol- to decide short tap (vol) vs 1000 ms hold (skip) */
+				netrunner_vol_deferred = true;
+				netrunner_skip_done = false;
+				deferred = true;
+			} else if (dbl_first) {
 				// Decided on release, or by the hold: see the release below.
 				deferred = true;
 			} else if (seeks) {
@@ -1900,6 +2014,21 @@ static void *input_thread_func(void *arg) {
 				// follow: what it does on its own waits for the release, or
 				// for the hold to start repeating it.
 				deferred = true;
+			} else if (info->headset && (ev.code == KEY_VOLUMEUP || ev.code == KEY_VOLUMEDOWN)) {
+				/* Inline headset +/- double-click: Next / Prev track */
+				static uint32_t hs_vol_last_ms[2];
+				int idx = (ev.code == KEY_VOLUMEUP) ? 0 : 1;
+				if (hs_vol_last_ms[idx] != 0 && (held_since - hs_vol_last_ms[idx]) <= 380U) {
+					hs_vol_last_ms[idx] = 0;
+					hook_clicks_cancel(&hook);
+					gui_notify_key(ev.code == KEY_VOLUMEUP ? GUI_KEY_NEXT : GUI_KEY_PREV);
+					achievements_on_inline_skip(); /* achievements */
+					held = -1;
+					continue;
+				}
+				hs_vol_last_ms[idx] = held_since;
+				run_hook_gesture(&hook);
+				handle_key_press(node, ev.code, info->headset);
 			} else if (info->headset && ev.code == KEY_PLAYPAUSE) {
 				// Counted, not acted on: see hookclicks.h.
 				hook_clicks_press(&hook, held_since);
@@ -1925,7 +2054,21 @@ static void *input_thread_func(void *arg) {
 			}
 
 			if (ev.code == held) {
-				if (dbl_first) {
+				uint32_t held_ms = (now_ms() >= held_since) ? (now_ms() - held_since) : 0U;
+				fprintf(stderr, "input: release code=%d held_ms=%u seeked=%d rep=%d\n",
+					ev.code, (unsigned)held_ms, seeked, held_repeated);
+				if (netrunner_vol_deferred) {
+					int vidx = (ev.code == KEY_VOLUMEUP) ? 0 : (ev.code == KEY_VOLUMEDOWN ? 1 : -1);
+					bool fired = (vidx >= 0) ? vol_hold_fired[vidx] : netrunner_skip_done;
+					if (vidx >= 0) {
+						vol_hold_fired[vidx] = false;
+					}
+					if (!fired && !netrunner_skip_done && !combo) {
+						apply_volume_step(ev.code);
+					}
+					netrunner_vol_deferred = false;
+					netrunner_skip_done = false;
+				} else if (dbl_first) {
 					// A first click let go before it repeated or seeked: wait
 					// for a second one. Held into a repeat or a seek, it was a
 					// hold and not a click.
@@ -1934,10 +2077,16 @@ static void *input_thread_func(void *arg) {
 						dbl_until = now_ms() + DOUBLE_CLICK_MS;
 					}
 				} else if (deferred && !seeked && !held_repeated && !combo) {
-					// A skip button let go before it became a seek: now it
-					// skips. Likewise a deferred volume down let go before it
-					// started repeating.
-					run_mapped_action(keymap_button_for_code(ev.code));
+					if (key_seeks_held(ev.code, info->headset) && held_ms >= SEEK_HOLD_MS) {
+						// poll() missed the deadline while the screen was off: seek instead of skipping.
+						seek_step(keymap_button_for_code(ev.code), held_ms);
+						seeked = true;
+					} else {
+						// A skip button let go before it became a seek: now it
+						// skips. Likewise a deferred volume down let go before it
+						// started repeating.
+						run_mapped_action(keymap_button_for_code(ev.code));
+					}
 				}
 				// And one that did become a seek: this is where the music moves
 				// to where the thumb ran to, in a single seek.

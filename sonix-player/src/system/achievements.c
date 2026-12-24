@@ -31,23 +31,30 @@
 #endif
 
 #define ACH_MAGIC 0x534E5841U /* "SNXA" */
-#define ACH_VERSION 1U
+#define ACH_VERSION_V1 1U
+#define ACH_VERSION 2U
 
 #define ACH_SAVE_INTERVAL_SECS 300.0
 #define ACH_HIGH_VOL_THRESHOLD 85
 #define ACH_HIGH_VOL_SECS 1800.0
 #define ACH_DAC_SECS 3600.0
+#define ACH_ZERO_LATENCY_SECS 1800.0
+#define ACH_MARATHON_SECS 10800.0
 #define ACH_SKIP_COUNT 15
 #define ACH_SKIP_WINDOW_SECS 60
 #define ACH_OFF_GRID_SECS (10U * 3600U)
 #define ACH_DATA_COURIER_COUNT 10
+#define ACH_ARCHIVIST_COUNT 25
 #define ACH_CHIPPIN_IN_COUNT 5
 #define ACH_CHIPPIN_IN_WINDOW 86400LL
 
 #define ACH_EVENT_QUEUE_SIZE 8
 #define ACH_RECENT_HASH_SLOTS 32
 #define ACH_DAY_HASH_SLOTS 16
+#define ACH_WEEK_HASH_SLOTS 32
+#define ACH_PRESET_HASH_SLOTS 8
 
+/* Legacy v1 layout for 1-time automatic migration. */
 typedef struct __attribute__((packed)) {
 	uint32_t magic;
 	uint16_t version;
@@ -60,6 +67,25 @@ typedef struct __attribute__((packed)) {
 	uint32_t off_grid_seconds;
 	uint8_t highest_rank;
 	uint8_t pad[3];
+} ach_profile_v1_t;
+
+/* Current v2 layout (adds counters for Quickhack, Ironclad Deck, Full Sync, Analog Purist). */
+typedef struct __attribute__((packed)) {
+	uint32_t magic;
+	uint16_t version;
+	uint16_t reserved;
+	uint32_t unlocked_mask;
+	uint32_t listen_seconds;
+	uint32_t dsp_tracks;
+	uint32_t lossless_streak;
+	uint32_t after_hours_tracks;
+	uint32_t off_grid_seconds;
+	uint8_t highest_rank;
+	uint8_t pad[3];
+	uint32_t inline_skips;
+	uint32_t safe_vol_tracks;
+	uint32_t full_albums;
+	uint32_t analog_streak;
 } ach_profile_t;
 
 typedef struct {
@@ -84,6 +110,16 @@ static const ach_meta_t ACH_META[ACH_COUNT] = {
 	{ ACH_STAY_AT_YOUR_HOUSE, "Stay at Your House",      "Night City easter egg track",           ACH_TOAST_STANDARD },
 	{ ACH_CHIPPIN_IN,         "Chippin' In",             "Same track 5x in 24 hours",             ACH_TOAST_STANDARD },
 	{ ACH_GHOST_IN_THE_SHELL, "Ghost in the Shell",      "Track with blank Artist & Title tags",  ACH_TOAST_STANDARD },
+	{ ACH_CHROME_JOCK,        "Chrome Jock",             "3 different EQ/PEQ presets in session", ACH_TOAST_STANDARD },
+	{ ACH_QUICKHACK,          "Quickhack",               "20 inline double-click +/- skips",      ACH_TOAST_STANDARD },
+	{ ACH_ZERO_LATENCY,       "Zero Latency",            "30 min continuous wired play",          ACH_TOAST_STANDARD },
+	{ ACH_IRONCLAD_DECK,      "Ironclad Deck",           "100 tracks without >85% vol warning",   ACH_TOAST_STANDARD },
+	{ ACH_MARATHON_RUNNER,    "Marathon Runner",         "3 continuous hrs playback in 1 day",    ACH_TOAST_STANDARD },
+	{ ACH_ARCHIVIST,          "Archivist",               "25+ folders/artists in one week",       ACH_TOAST_STANDARD },
+	{ ACH_FULL_SYNC,          "Full Sync",               "3 full albums without skipping",        ACH_TOAST_STANDARD },
+	{ ACH_ANALOG_PURIST,      "Analog Purist",           "25 consecutive tracks, DSP off",        ACH_TOAST_STANDARD },
+	{ ACH_NIGHT_SHIFT,        "Night Shift",             "50 tracks between 00:00 and 04:00",     ACH_TOAST_STANDARD },
+	{ ACH_FLAWLESS_RUN,       "Flawless Run",            "100 consecutive FLAC/WAV/DSD tracks",   ACH_TOAST_STANDARD },
 };
 
 static const char *const ACH_RANK_NAMES[ACH_RANK_COUNT] = {
@@ -95,7 +131,7 @@ static const char *const ACH_RANK_NAMES[ACH_RANK_COUNT] = {
 	"Night City Legend",
 };
 
-/* Persistent profile state (saved only on unlock, track end, 5 min, shutdown). */
+/* Persistent profile state. */
 static ach_profile_t g_profile;
 static bool g_dirty;
 static bool g_initialized;
@@ -112,6 +148,13 @@ static uint8_t g_skip_count;
 
 static double g_high_vol_sec;
 static double g_dac_sec;
+static double g_wired_cont_sec;
+static double g_cont_play_sec;
+static int g_prev_vol;
+static bool g_vol_warned_this_track;
+
+static uint32_t g_preset_hashes[ACH_PRESET_HASH_SLOTS];
+static uint8_t g_preset_hash_count;
 
 static ach_track_play_t g_recent_tracks[ACH_RECENT_HASH_SLOTS];
 static uint8_t g_recent_head;
@@ -119,6 +162,10 @@ static uint8_t g_recent_head;
 static int32_t g_day_key;
 static uint32_t g_day_hashes[ACH_DAY_HASH_SLOTS];
 static uint8_t g_day_hash_count;
+
+static int32_t g_week_key;
+static uint32_t g_week_hashes[ACH_WEEK_HASH_SLOTS];
+static uint8_t g_week_hash_count;
 
 static char g_last_track[512];
 static bool g_ghost_checked_for_track;
@@ -183,7 +230,7 @@ static void push_event(uint8_t kind, uint8_t id) {
 	uint32_t head = __atomic_load_n(&g_q_head, __ATOMIC_RELAXED);
 	uint32_t tail = __atomic_load_n(&g_q_tail, __ATOMIC_ACQUIRE);
 	if (head - tail >= ACH_EVENT_QUEUE_SIZE) {
-		return; /* drop silently if queue is full */
+		return;
 	}
 	g_event_q[head & (ACH_EVENT_QUEUE_SIZE - 1)].kind = kind;
 	g_event_q[head & (ACH_EVENT_QUEUE_SIZE - 1)].id = id;
@@ -208,7 +255,6 @@ static void save_profile(void) {
 	if (!g_dirty) {
 		return;
 	}
-	/* Fail silently if SD root does not exist (e.g., host simulator). */
 	struct stat st;
 	if (stat(ACH_SD_ROOT, &st) != 0 || !S_ISDIR(st.st_mode)) {
 		return;
@@ -275,17 +321,25 @@ static bool is_local_sd_path(const char *path) {
 	return path && strncmp(path, "/mnt/sd_0/", 10) == 0;
 }
 
-static void note_data_courier(const char *file, const char *artist) {
+static void note_unique_sources(const char *file, const char *artist) {
 	time_t now = time(NULL);
 	struct tm tmv;
 	if (!localtime_r(&now, &tmv)) {
 		return;
 	}
 	int32_t day_key = (tmv.tm_year + 1900) * 1000 + tmv.tm_yday;
+	int32_t week_key = (tmv.tm_year + 1900) * 100 + (tmv.tm_yday / 7);
+
 	if (day_key != g_day_key) {
 		g_day_key = day_key;
 		g_day_hash_count = 0;
+		g_cont_play_sec = 0.0;
 	}
+	if (week_key != g_week_key) {
+		g_week_key = week_key;
+		g_week_hash_count = 0;
+	}
+
 	char key_buf[256];
 	if (artist && artist[0]) {
 		snprintf(key_buf, sizeof(key_buf), "a:%s", artist);
@@ -303,16 +357,29 @@ static void note_data_courier(const char *file, const char *artist) {
 		return;
 	}
 	uint32_t h = hash_str(key_buf);
+
+	/* Data Courier (per day >= 10) */
+	bool seen_day = false;
 	for (uint8_t i = 0; i < g_day_hash_count; i++) {
-		if (g_day_hashes[i] == h) {
-			return;
-		}
+		if (g_day_hashes[i] == h) { seen_day = true; break; }
 	}
-	if (g_day_hash_count < ACH_DAY_HASH_SLOTS) {
+	if (!seen_day && g_day_hash_count < ACH_DAY_HASH_SLOTS) {
 		g_day_hashes[g_day_hash_count++] = h;
 	}
 	if (g_day_hash_count >= ACH_DATA_COURIER_COUNT) {
 		unlock(ACH_DATA_COURIER);
+	}
+
+	/* Archivist (per week >= 25) */
+	bool seen_week = false;
+	for (uint8_t i = 0; i < g_week_hash_count; i++) {
+		if (g_week_hashes[i] == h) { seen_week = true; break; }
+	}
+	if (!seen_week && g_week_hash_count < ACH_WEEK_HASH_SLOTS) {
+		g_week_hashes[g_week_hash_count++] = h;
+	}
+	if (g_week_hash_count >= ACH_ARCHIVIST_COUNT) {
+		unlock(ACH_ARCHIVIST);
 	}
 }
 
@@ -341,8 +408,8 @@ static void note_chippin_in(const char *file) {
 static void check_track_start(const char *file, const char *artist, const char *title, const char *album) {
 	g_ghost_checked_for_track = false;
 	g_track_elapsed = 0.0;
+	g_vol_warned_this_track = (get_volume_percent() > ACH_HIGH_VOL_THRESHOLD);
 
-	/* Easter egg: I Really Want to Stay at Your House */
 	if (contains_ci(title, "cyberpunk") || contains_ci(title, "edgerunner") ||
 	    contains_ci(title, "night city") || contains_ci(title, "samurai") ||
 	    contains_ci(album, "cyberpunk") || contains_ci(album, "edgerunner") ||
@@ -350,10 +417,9 @@ static void check_track_start(const char *file, const char *artist, const char *
 		unlock(ACH_STAY_AT_YOUR_HOUSE);
 	}
 
-	note_data_courier(file, artist);
+	note_unique_sources(file, artist);
 	note_chippin_in(file);
 
-	/* Track album run (No Coincidences) */
 	if (album && album[0] && playlist_current_index() == 0 && !playlist_is_custom()) {
 		if (!g_album_run_active || strcmp(g_album_run_name, album) != 0) {
 			g_album_run_active = true;
@@ -364,7 +430,6 @@ static void check_track_start(const char *file, const char *artist, const char *
 		g_album_run_active = false;
 	}
 
-	/* Track user-created playlist run (Fixer's Contract) */
 	if (playlist_is_custom() && playlist_current_index() == 0) {
 		g_custom_run_active = true;
 		g_custom_run_skipped = false;
@@ -386,11 +451,20 @@ void achievements_init(void) {
 	g_skip_count = 0;
 	g_high_vol_sec = 0.0;
 	g_dac_sec = 0.0;
+	g_wired_cont_sec = 0.0;
+	g_cont_play_sec = 0.0;
+	g_prev_vol = 0;
+	g_vol_warned_this_track = false;
+	memset(g_preset_hashes, 0, sizeof(g_preset_hashes));
+	g_preset_hash_count = 0;
 	memset(g_recent_tracks, 0, sizeof(g_recent_tracks));
 	g_recent_head = 0;
 	g_day_key = 0;
 	memset(g_day_hashes, 0, sizeof(g_day_hashes));
 	g_day_hash_count = 0;
+	g_week_key = 0;
+	memset(g_week_hashes, 0, sizeof(g_week_hashes));
+	g_week_hash_count = 0;
 	g_last_track[0] = '\0';
 	g_ghost_checked_for_track = false;
 	g_track_elapsed = 0.0;
@@ -407,13 +481,36 @@ void achievements_init(void) {
 	if (!f) {
 		return;
 	}
-	ach_profile_t loaded;
-	size_t n = fread(&loaded, 1, sizeof(loaded), f);
+	uint8_t buf[sizeof(ach_profile_t)];
+	size_t n = fread(buf, 1, sizeof(buf), f);
 	fclose(f);
-	if (n == sizeof(loaded) && loaded.magic == ACH_MAGIC && loaded.version == ACH_VERSION) {
-		g_profile = loaded;
-		if (g_profile.highest_rank >= ACH_RANK_COUNT) {
-			g_profile.highest_rank = (uint8_t)rank_for_seconds(g_profile.listen_seconds);
+
+	if (n == sizeof(ach_profile_t)) {
+		ach_profile_t loaded;
+		memcpy(&loaded, buf, sizeof(loaded));
+		if (loaded.magic == ACH_MAGIC && loaded.version == ACH_VERSION) {
+			g_profile = loaded;
+			if (g_profile.highest_rank >= ACH_RANK_COUNT) {
+				g_profile.highest_rank = (uint8_t)rank_for_seconds(g_profile.listen_seconds);
+			}
+		}
+	} else if (n == sizeof(ach_profile_v1_t)) {
+		/* Automatic 1-time migration from v1 -> v2 preserving all unlocks & counters. */
+		ach_profile_v1_t v1;
+		memcpy(&v1, buf, sizeof(v1));
+		if (v1.magic == ACH_MAGIC && v1.version == ACH_VERSION_V1) {
+			g_profile.unlocked_mask = v1.unlocked_mask;
+			g_profile.listen_seconds = v1.listen_seconds;
+			g_profile.dsp_tracks = v1.dsp_tracks;
+			g_profile.lossless_streak = v1.lossless_streak;
+			g_profile.after_hours_tracks = v1.after_hours_tracks;
+			g_profile.off_grid_seconds = v1.off_grid_seconds;
+			g_profile.highest_rank = v1.highest_rank;
+			if (g_profile.highest_rank >= ACH_RANK_COUNT) {
+				g_profile.highest_rank = (uint8_t)rank_for_seconds(g_profile.listen_seconds);
+			}
+			g_dirty = true;
+			save_profile();
 		}
 	}
 }
@@ -435,6 +532,13 @@ void achievements_tick(const char *file, bool playing,
 		dt_secs = 0.0;
 	}
 
+	/* Live rising-edge >85% volume alert (no cooldown, independent of badge, no profile.bin write) */
+	int cur_vol = get_volume_percent();
+	if (g_prev_vol <= ACH_HIGH_VOL_THRESHOLD && cur_vol > ACH_HIGH_VOL_THRESHOLD) {
+		push_event(ACH_TOAST_VOL_ALERT, 0);
+	}
+	g_prev_vol = cur_vol;
+
 	/* Braindance Rig: USB DAC or BT Receiver active for >= 1 continuous hour */
 	if (usbdac_is_active() || btreceiver_is_active()) {
 		g_dac_sec += dt_secs;
@@ -447,7 +551,13 @@ void achievements_tick(const char *file, bool playing,
 
 	if (!playing || !file || !file[0]) {
 		g_high_vol_sec = 0.0;
+		g_wired_cont_sec = 0.0;
+		g_cont_play_sec = 0.0;
 		return;
+	}
+
+	if (cur_vol > ACH_HIGH_VOL_THRESHOLD) {
+		g_vol_warned_this_track = true;
 	}
 
 	/* Detect new track start */
@@ -456,7 +566,6 @@ void achievements_tick(const char *file, bool playing,
 		check_track_start(file, artist, title, album);
 	} else {
 		g_track_elapsed += dt_secs;
-		/* Also check Night City easter egg once tags finish loading */
 		if ((title && title[0]) || (album && album[0])) {
 			if (contains_ci(title, "cyberpunk") || contains_ci(title, "edgerunner") ||
 			    contains_ci(title, "night city") || contains_ci(title, "samurai") ||
@@ -465,7 +574,6 @@ void achievements_tick(const char *file, bool playing,
 				unlock(ACH_STAY_AT_YOUR_HOUSE);
 			}
 		}
-		/* Ghost in the Shell: after 5s, if both Artist and Title remain blank */
 		if (!g_ghost_checked_for_track && g_track_elapsed >= 5.0) {
 			g_ghost_checked_for_track = true;
 			if ((!artist || !artist[0]) && (!title || !title[0])) {
@@ -491,7 +599,7 @@ void achievements_tick(const char *file, bool playing,
 	}
 
 	/* Tinnitus Warning: >85% volume for >30 min straight */
-	if (get_volume_percent() > ACH_HIGH_VOL_THRESHOLD) {
+	if (cur_vol > ACH_HIGH_VOL_THRESHOLD) {
 		g_high_vol_sec += dt_secs;
 		if (g_high_vol_sec > ACH_HIGH_VOL_SECS) {
 			unlock(ACH_TINNITUS_WARNING);
@@ -500,7 +608,23 @@ void achievements_tick(const char *file, bool playing,
 		g_high_vol_sec = 0.0;
 	}
 
-	/* Off the Grid: 10 hrs local SD playback with Wi-Fi and BT completely off */
+	/* Zero Latency: 30 min continuous wired playback without pause/skip */
+	if (!bluetooth_get_enabled() && !usbdac_is_active() && !btreceiver_is_active()) {
+		g_wired_cont_sec += dt_secs;
+		if (g_wired_cont_sec >= ACH_ZERO_LATENCY_SECS) {
+			unlock(ACH_ZERO_LATENCY);
+		}
+	} else {
+		g_wired_cont_sec = 0.0;
+	}
+
+	/* Marathon Runner: 3 continuous hours of active playback in 1 day */
+	g_cont_play_sec += dt_secs;
+	if (g_cont_play_sec >= ACH_MARATHON_SECS) {
+		unlock(ACH_MARATHON_RUNNER);
+	}
+
+	/* Off the Grid: 10 hrs local SD playback with Wi-Fi and BT off */
 	if (is_local_sd_path(file) && !wifi_get_enabled() && !bluetooth_get_enabled()) {
 		g_off_grid_frac += dt_secs;
 		if (g_off_grid_frac >= 1.0) {
@@ -528,21 +652,39 @@ void achievements_on_track_finished(const char *file) {
 	}
 	g_dirty = true;
 
-	/* Chrome Upgrades: 10 tracks finished with PEQ or MSEB active */
+	/* Chrome Upgrades (DSP ON) vs Analog Purist (DSP OFF) */
 	if (peq_get_enabled() || mseb_get_enabled()) {
 		g_profile.dsp_tracks++;
+		g_profile.analog_streak = 0;
 		if (g_profile.dsp_tracks >= 10U) {
 			unlock(ACH_CHROME_UPGRADES);
 		}
+	} else {
+		g_profile.analog_streak++;
+		if (g_profile.analog_streak >= 25U) {
+			unlock(ACH_ANALOG_PURIST);
+		}
 	}
 
-	/* Lossless Pureblood: 50 consecutive FLAC/WAV/DSD tracks */
+	/* Ironclad Deck: 100 tracks finished without triggering >85% vol warning */
+	if (!g_vol_warned_this_track && get_volume_percent() <= ACH_HIGH_VOL_THRESHOLD) {
+		g_profile.safe_vol_tracks++;
+		if (g_profile.safe_vol_tracks >= 100U) {
+			unlock(ACH_IRONCLAD_DECK);
+		}
+	}
+	g_vol_warned_this_track = false;
+
+	/* Lossless Pureblood (50) & Flawless Run (100) */
 	if (file && file[0]) {
 		int dsd = audio_get_dsd_multiple();
 		if (dsd > 0 || is_lossless_ext(file)) {
 			g_profile.lossless_streak++;
 			if (g_profile.lossless_streak >= 50U) {
 				unlock(ACH_LOSSLESS_PUREBLOOD);
+			}
+			if (g_profile.lossless_streak >= 100U) {
+				unlock(ACH_FLAWLESS_RUN);
 			}
 		} else if (is_lossy_ext(file) || audio_stream_is_lossy()) {
 			g_profile.lossless_streak = 0;
@@ -557,7 +699,7 @@ void achievements_on_track_finished(const char *file) {
 		}
 	}
 
-	/* Afterlife Regular: 20 tracks completed between 00:00 and 04:00 local time */
+	/* Afterlife Regular (20) & Night Shift (50) between 00:00 and 04:00 */
 	time_t now = time(NULL);
 	struct tm tmv;
 	if (localtime_r(&now, &tmv) && tmv.tm_hour >= 0 && tmv.tm_hour < 4) {
@@ -565,12 +707,19 @@ void achievements_on_track_finished(const char *file) {
 		if (g_profile.after_hours_tracks >= 20U) {
 			unlock(ACH_AFTERLIFE_REGULAR);
 		}
+		if (g_profile.after_hours_tracks >= 50U) {
+			unlock(ACH_NIGHT_SHIFT);
+		}
 	}
 
 	/* End of queue checks */
 	if (playlist_at_end()) {
 		if (g_album_run_active && !g_album_run_skipped && playlist_count() > 1) {
 			unlock(ACH_NO_COINCIDENCES);
+			g_profile.full_albums++;
+			if (g_profile.full_albums >= 3U) {
+				unlock(ACH_FULL_SYNC);
+			}
 		}
 		g_album_run_active = false;
 
@@ -589,6 +738,7 @@ void achievements_on_skip(void) {
 	}
 	g_album_run_skipped = true;
 	g_custom_run_skipped = true;
+	g_wired_cont_sec = 0.0;
 
 	int64_t now = monotonic_secs();
 	g_skip_timestamps[g_skip_head] = now;
@@ -609,6 +759,35 @@ void achievements_on_peq_saved(void) {
 		return;
 	}
 	unlock(ACH_RIPPERDOC);
+}
+
+void achievements_on_preset_loaded(const char *name) {
+	if (!g_initialized || !name || !name[0]) {
+		return;
+	}
+	uint32_t h = hash_str(name);
+	for (uint8_t i = 0; i < g_preset_hash_count; i++) {
+		if (g_preset_hashes[i] == h) {
+			return;
+		}
+	}
+	if (g_preset_hash_count < ACH_PRESET_HASH_SLOTS) {
+		g_preset_hashes[g_preset_hash_count++] = h;
+	}
+	if (g_preset_hash_count >= 3U) {
+		unlock(ACH_CHROME_JOCK);
+	}
+}
+
+void achievements_on_inline_skip(void) {
+	if (!g_initialized) {
+		return;
+	}
+	g_profile.inline_skips++;
+	g_dirty = true;
+	if (g_profile.inline_skips >= 20U) {
+		unlock(ACH_QUICKHACK);
+	}
 }
 
 const ach_meta_t *achievements_get_meta(ach_id_t id) {

@@ -110,17 +110,26 @@ int ec3dec_decode(ec3dec_t *d, const uint8_t *data, int len,
 		d->pcm_cap = need;
 	}
 	int16_t *pcm = d->pcm;
+	/* E-AC-3/AC-3 stereo downmix + DRC normalization lands ~6 dB quieter than music.
+	 * Apply safe 3x (+9.5 dB) gain compensation with int16 saturation clamping. */
 	if (ch == 2) {
 		const int16_t *p0 = (const int16_t *)d->frame.data[0];
 		const int16_t *p1 = (const int16_t *)d->frame.data[1];
 		for (int i = 0; i < n; i++) {
-			pcm[i * 2] = p0[i];
-			pcm[i * 2 + 1] = p1[i];
+			int32_t s0 = (int32_t)p0[i] * 3;
+			int32_t s1 = (int32_t)p1[i] * 3;
+			if (s0 > 32767) s0 = 32767; else if (s0 < -32768) s0 = -32768;
+			if (s1 > 32767) s1 = 32767; else if (s1 < -32768) s1 = -32768;
+			pcm[i * 2] = (int16_t)s0;
+			pcm[i * 2 + 1] = (int16_t)s1;
 		}
 	} else {
 		for (int i = 0; i < n; i++)
-			for (int c = 0; c < ch; c++)
-				pcm[i * ch + c] = ((const int16_t *)d->frame.data[c])[i];
+			for (int c = 0; c < ch; c++) {
+				int32_t s = (int32_t)((const int16_t *)d->frame.data[c])[i] * 3;
+				if (s > 32767) s = 32767; else if (s < -32768) s = -32768;
+				pcm[i * ch + c] = (int16_t)s;
+			}
 	}
 	d->pcm_frames = n;
 	d->channels = ch;

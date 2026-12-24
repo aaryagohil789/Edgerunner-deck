@@ -36,6 +36,7 @@
 #include "src/system/device/chargescreen.h"
 #include "src/system/device/factoryreset.h"
 #include "src/system/core/config.h"
+#include "src/system/core/cyberware.h"
 #include "src/system/core/lang.h"
 #include "src/system/device/led.h"
 #include "src/system/audio/eq.h"
@@ -2221,6 +2222,7 @@ int main(int argc, char **argv) {
 	// they are built, and read before this they all say off, 0 minutes.
 	sleeptimer_init();
 
+	cyberware_init();
 	gui_init(&gui_cfg);
 
 	// Following what is played, for the play counts and the scrobblers. Its
@@ -2250,7 +2252,7 @@ int main(int argc, char **argv) {
 	// jack was left at: a player updating from a build that kept one level for
 	// all of them comes up exactly where it was, and the levels part company
 	// from the first time each output is used.
-	if (config_get_int("player", "remember_volume", 0)) {
+	if (config_get_int("player", "remember_volume", 1)) {
 		int wired = (int)config_get_int("player", "volume", get_volume_percent());
 		int balanced = (int)config_get_int("player", "volume_balanced", wired);
 		int usb = (int)config_get_int("player", "volume_usb", wired);

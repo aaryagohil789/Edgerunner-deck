@@ -15,6 +15,7 @@
 #include "src/gui/nowplaying/player.h"
 #include "src/gui/shell/quickpanel.h"
 #include "src/gui/shell/theme.h"
+#include "src/gui/shell/toast.h"
 #include "src/system/remote/airplay.h"
 #include "src/system/audio/alsa-controls.h"
 #include "src/system/audio/audio.h"
@@ -22,6 +23,7 @@
 #include "src/system/bluetooth/bluetooth.h"
 #include "src/system/device/clock.h"
 #include "src/system/core/config.h"
+#include "src/system/core/cyberware.h"
 #include "src/system/playback/device_state.h"
 #include "src/system/bluetooth/btreceiver.h"
 #include "src/system/device/led.h"
@@ -317,6 +319,19 @@ static void refresh_headphone_icon(void) {
 		}
 	}
 
+	bool wired_in = (last_state == JACK_NONE && state != JACK_NONE && !usb);
+	bool usb_in = (last_usb == 0 && usb == 1);
+	if (wired_in || usb_in) {
+		cyberware_cfg_t *cw = cyberware_cfg();
+		if (cw->safe_cap_enabled) {
+			int cur_vol = device_state_get_volume_percent();
+			if (cur_vol > cw->safe_cap_vol) {
+				device_state_change_volume_percent(cw->safe_cap_vol - cur_vol);
+				toast_error("SAFE-MODE: VOL CAPPED");
+			}
+		}
+	}
+
 	last_state = state;
 	last_usb = usb;
 	if (!hp_icon) {
@@ -595,6 +610,9 @@ static void jack_timer_cb(lv_timer_t *timer) {
 	(void)timer;
 
 	refresh_headphone_icon();
+	if (cyberware_take_panic_toast()) {
+		toast_plain("PANIC SHUFFLE");
+	}
 
 	// The charger, on the same beat and for the same reason as the jacks: it is
 	// something the user just did with their hands, and up to five seconds of a

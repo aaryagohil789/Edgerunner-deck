@@ -6,7 +6,10 @@
 
 #include "lvgl/lvgl.h"
 
+#include "src/gui/nowplaying/player.h"
 #include "src/system/audio/audio.h"
+#include "src/system/audio/usbdac.h"
+#include "src/system/bluetooth/btreceiver.h"
 #include "src/system/achievements.h" /* achievements */
 #include "src/system/lastfm/lastfm.h"
 #include "src/system/library/library.h"
@@ -118,7 +121,29 @@ static void tick_cb(lv_timer_t *timer) {
 	(void)timer;
 	char file[512];
 	audio_get_current_file(file, sizeof(file));
-	bool playing = audio_get_status() == AUDIO_STATUS_PLAYING;
+	audio_status_t st = audio_get_status();
+	bool playing = st == AUDIO_STATUS_PLAYING;
+	/* Auto-unload after 5 minutes (300 s) of continuous paused state */
+	{
+		static int paused_sec;
+		static char paused_file[512];
+		if (st == AUDIO_STATUS_PAUSED && file[0] && !usbdac_is_active() && !btreceiver_is_active()) {
+			if (strcmp(paused_file, file) == 0) {
+				paused_sec++;
+				if (paused_sec >= 300) {
+					paused_sec = 0;
+					paused_file[0] = '\0';
+					player_stop_and_unload(false);
+				}
+			} else {
+				snprintf(paused_file, sizeof(paused_file), "%s", file);
+				paused_sec = 0;
+			}
+		} else {
+			paused_sec = 0;
+			paused_file[0] = '\0';
+		}
+	}
 	double position = 0.0, duration = 0.0;
 	audio_get_progress(&position, &duration);
 	bool skip = radio_is_active() || audiobook_is_playing() || podcastcache_is_episode(file);

@@ -1086,6 +1086,7 @@ static bool read_embedded(const char *filepath, albumart_t *out) {
 		return read_ogg_embedded(filepath, out);
 	case DECODE_FORMAT_AAC_MP4:
 	case DECODE_FORMAT_ALAC_MP4:
+	case DECODE_FORMAT_EC3_MP4:
 		// The cover lives in the container, not the audio stream, so the codec
 		// is irrelevant. ALAC is listed explicitly because a file named .alac
 		// is detected as its own format and would otherwise never be asked.

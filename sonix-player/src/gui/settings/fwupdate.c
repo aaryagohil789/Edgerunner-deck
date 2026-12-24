@@ -14,7 +14,7 @@
 #include "src/system/device/power.h"
 #include "src/system/device/sysinfo.h"
 
-#define CARD_W 420
+#define CARD_W 360
 #define BUTTON_H 64
 #define BUTTONS 3
 #define POLL_MS 200
@@ -81,14 +81,17 @@ static void build(void) {
 	lv_obj_add_event_cb(veil, veil_cb, LV_EVENT_CLICKED, NULL);
 
 	card = lv_obj_create(veil);
-	lv_obj_set_width(card, CARD_W < screen_w - 40 ? CARD_W : screen_w - 40);
+	lv_obj_set_width(card, CARD_W < screen_w - 96 ? CARD_W : screen_w - 96);
 	lv_obj_set_height(card, LV_SIZE_CONTENT);
-	lv_obj_center(card);
+	lv_obj_set_style_max_height(card, 580, 0);
+	lv_obj_align(card, LV_ALIGN_CENTER, 0, 32);
 	lv_obj_add_style(card, &theme_style_card, 0);
+	lv_obj_set_style_bg_color(card, lv_color_hex(0x0A0E14), 0);
+	lv_obj_set_style_bg_opa(card, LV_OPA_COVER, 0);
 	lv_obj_set_style_radius(card, 0, 0);
 	lv_obj_set_style_border_width(card, 1, 0);
 	lv_obj_set_style_border_color(card, lv_color_hex(0x00F0FF), 0);
-	lv_obj_set_style_border_opa(card, LV_OPA_60, 0);
+	lv_obj_set_style_border_opa(card, LV_OPA_COVER, 0);
 	lv_obj_set_style_shadow_width(card, 0, 0);
 	lv_obj_set_style_pad_all(card, 22, 0);
 	lv_obj_set_style_pad_gap(card, 14, 0);

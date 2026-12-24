@@ -1,4 +1,6 @@
 #include "trackmenu.h"
+#include <unistd.h>
+#include "src/gui/shell/confirm.h"
 
 #include <stdint.h>
 #include <stdio.h>
@@ -1822,6 +1824,49 @@ void trackmenu_details_open(const char *path) {
 	switcher_set_player_return(NULL);
 }
 
+static char g_delete_path[512];
+
+static void do_delete_track(void *user) {
+	(void)user;
+	if (!g_delete_path[0]) {
+		return;
+	}
+	device_state_t state;
+	device_state_get(&state);
+	if (state.current_file[0] && strcmp(state.current_file, g_delete_path) == 0) {
+		player_stop_and_unload(false);
+	}
+	if (unlink(g_delete_path) != 0) {
+		toast_error("Failed to delete track");
+		g_delete_path[0] = '\0';
+		return;
+	}
+	int idx = playlist_current_index();
+	if (idx >= 0) {
+		char pbuf[512];
+		if (playlist_path_at(idx, pbuf, sizeof(pbuf)) && strcmp(pbuf, g_delete_path) == 0) {
+			playlist_remove(&idx, 1);
+		}
+	}
+	g_delete_path[0] = '\0';
+	toast_success("Track deleted");
+}
+
+static void delete_track_cb(void *user) {
+	(void)user;
+	device_state_t state;
+	device_state_get(&state);
+	if (!state.current_file[0]) {
+		return;
+	}
+	snprintf(g_delete_path, sizeof(g_delete_path), "%s", state.current_file);
+	const char *name = strrchr(g_delete_path, '/');
+	name = name ? name + 1 : g_delete_path;
+	static char msg[600];
+	snprintf(msg, sizeof(msg), "Permanently delete:\n%s", name);
+	confirm_show("Delete track", msg, "Delete", do_delete_track, NULL);
+}
+
 void trackmenu_open(lv_obj_t *anchor) {
 	// Two tables rather than one with the label patched at runtime, because of
 	// the string-extraction tool: it reads popover_item_t initialisers (see
@@ -1839,6 +1884,7 @@ void trackmenu_open(lv_obj_t *anchor) {
 		{"show_album", open_album_cb, NULL},
 		{"details", open_details_cb, NULL},
 		{"settings", open_settings_cb, NULL},
+		{"Delete track", delete_track_cb, NULL},
 	};
 	static const popover_item_t ITEMS_PODCAST[] = {
 		{"trackmenu_queue", open_queue_cb, NULL},
@@ -1852,7 +1898,7 @@ void trackmenu_open(lv_obj_t *anchor) {
 	device_state_get(&state);
 	bool podcast = state.current_file[0] && podcastcache_is_episode(state.current_file);
 
-	popover_show(anchor, podcast ? ITEMS_PODCAST : ITEMS, 5);
+	popover_show(anchor, podcast ? ITEMS_PODCAST : ITEMS, podcast ? 5 : 6);
 }
 
 void trackmenu_init(gui_config_t *cfg) {

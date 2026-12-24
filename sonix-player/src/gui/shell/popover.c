@@ -12,6 +12,10 @@
 #define POPOVER_ROW_HEIGHT 62
 #define POPOVER_RADIUS 16
 #define POPOVER_MARGIN 10 // gap between the anchor and the card, and to screen edges
+#define POPOVER_SAFE_LEFT 56
+#define POPOVER_SAFE_RIGHT 424
+#define POPOVER_SAFE_TOP 138
+#define POPOVER_SAFE_BOTTOM 727
 
 static lv_obj_t *veil; // full-screen, catches the tap that dismisses
 static lv_obj_t *card;
@@ -66,8 +70,12 @@ void popover_init(void) {
 	lv_obj_set_width(card, POPOVER_WIDTH);
 	lv_obj_set_height(card, LV_SIZE_CONTENT);
 	lv_obj_add_style(card, &theme_style_card, 0);
+	lv_obj_set_style_bg_color(card, lv_color_hex(0x0A0E14), 0);
+	lv_obj_set_style_bg_opa(card, LV_OPA_COVER, 0);
 	lv_obj_set_style_radius(card, POPOVER_RADIUS, 0);
-	lv_obj_set_style_border_width(card, 0, 0);
+	lv_obj_set_style_border_width(card, 1, 0);
+	lv_obj_set_style_border_color(card, lv_color_hex(0x00F0FF), 0);
+	lv_obj_set_style_border_opa(card, LV_OPA_COVER, 0);
 	lv_obj_set_style_pad_all(card, 8, 0);
 	lv_obj_set_style_pad_gap(card, 0, 0);
 	lv_obj_set_style_shadow_width(card, 0, 0);
@@ -152,20 +160,23 @@ void popover_show(lv_obj_t *anchor, const popover_item_t *items, int count) {
 	int card_h = lv_obj_get_height(card);
 
 	int x = a.x1 + (a.x2 - a.x1) / 2 - POPOVER_WIDTH / 2;
-	if (x < POPOVER_MARGIN) {
-		x = POPOVER_MARGIN;
+	int max_x = POPOVER_SAFE_RIGHT - POPOVER_WIDTH;
+	if (x < POPOVER_SAFE_LEFT) {
+		x = POPOVER_SAFE_LEFT;
 	}
-	if (x + POPOVER_WIDTH > screen_w - POPOVER_MARGIN) {
-		x = screen_w - POPOVER_MARGIN - POPOVER_WIDTH;
+	if (x > max_x) {
+		x = max_x;
 	}
+	(void)screen_w;
 
 	int y = a.y2 + POPOVER_MARGIN; // preferred: right under the control
-	if (y + card_h > screen_h - POPOVER_MARGIN) {
+	if (y + card_h > POPOVER_SAFE_BOTTOM) {
 		y = a.y1 - POPOVER_MARGIN - card_h; // no room: above it
 	}
-	if (y < POPOVER_MARGIN) {
-		y = POPOVER_MARGIN;
+	if (y < POPOVER_SAFE_TOP) {
+		y = POPOVER_SAFE_TOP;
 	}
+	(void)screen_h;
 
 	lv_obj_set_pos(card, x, y);
 

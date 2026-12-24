@@ -1763,6 +1763,17 @@ uint32_t mp4_frame_at_time(const mp4_file_t *m, double secs) {
 		return 0;
 	}
 	uint64_t want = (uint64_t)(secs * (double)t->timescale);
+	if (t->is_fragmented) {
+		uint64_t ticks = 0;
+		for (uint32_t i = 0; i < t->frag_sample_count; i++) {
+			uint32_t dur = t->frag_samples[i].duration ? t->frag_samples[i].duration : t->default_sample_duration;
+			if (want < ticks + dur) {
+				return i;
+			}
+			ticks += dur;
+		}
+		return t->frag_sample_count ? t->frag_sample_count - 1 : 0;
+	}
 	uint64_t ticks = 0, seen = 0;
 	for (uint32_t r = 0; r < t->stts_count; r++) {
 		uint64_t count = t->stts[r].count;

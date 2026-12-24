@@ -1,4 +1,5 @@
 #include "remap.h"
+#define PHOTO_BG_DARK SONIX_RESOURCE_DIR "/gui/remap-bg-dark.png"
 
 #include "src/system/core/respath.h"
 
@@ -59,7 +60,7 @@ lv_obj_t *remap_screen;
 #define LEADER_W 18
 #define ROW_H 44
 #define R1_ROW_H 56
-#define DOUBLE_ROW_GAP 40 // between the last button's row and the double-click row
+#define DOUBLE_ROW_GAP 14 // between the last button's row and the double-click row
 
 // The buttons, as rectangles inside the photo. They are generous in width --
 // the pictured button is thirty pixels wide, which is not a touch target -- but
@@ -113,6 +114,28 @@ typedef struct {
 
 static side_t play_side = {.dark = PHOTO_PLAY_DARK, .light = PHOTO_PLAY_LIGHT};
 static side_t vol_side = {.dark = PHOTO_VOL_DARK, .light = PHOTO_VOL_LIGHT};
+
+/* Full-screen 480x800 dark-theme background (on-demand load/free, 0 B when closed). */
+static lv_obj_t *bg_img;
+static lv_image_dsc_t bg_dsc;
+static uint8_t *bg_pixels;
+static bool g_one_flank;
+
+/* Measured baked frame interiors & left-flank connector ring touch zones (480x800). */
+typedef struct { int x, y, w, h; } rect_t;
+static const rect_t R1_DARK_ROWS[4] = {
+	{254, 335, 209, 49}, /* Volume up */
+	{254, 399, 209, 49}, /* Volume down */
+	{254, 507, 209, 48}, /* Play/Pause */
+	{254, 573, 209, 49}, /* Next track */
+};
+static const rect_t R1_DARK_DBL_ROW = {253, 644, 210, 87};
+static const rect_t R1_DARK_ZONES[4] = {
+	{140, 349, 90, 64}, /* Ring 1 (+) center y=381 */
+	{140, 426, 90, 64}, /* Ring 2 (-) center y=458 */
+	{140, 509, 90, 64}, /* Ring 3 (Play/Pause) center y=541 */
+	{140, 591, 90, 64}, /* Ring 4 (Next) center y=623 */
+};
 
 static lv_obj_t *value_labels[KEYMAP_BTN_COUNT];
 static lv_obj_t *rows[KEYMAP_BTN_COUNT];
@@ -223,12 +246,99 @@ static bool side_load(side_t *side, lv_color_t bg) {
 	return true;
 }
 
+static void bg_free(void) {
+	if (bg_img) {
+		lv_image_set_src(bg_img, NULL);
+		lv_obj_delete(bg_img);
+		bg_img = NULL;
+	}
+	if (bg_pixels) {
+		lv_image_cache_drop(&bg_dsc);
+		free(bg_pixels);
+		bg_pixels = NULL;
+	}
+	memset(&bg_dsc, 0, sizeof(bg_dsc));
+}
+
+static bool bg_load(void) {
+	if (bg_img) {
+		return true; /* guard against double-load */
+	}
+	FILE *f = fopen(PHOTO_BG_DARK, "rb");
+	if (!f) {
+		printf("remap: %s missing\n", PHOTO_BG_DARK);
+		return false;
+	}
+	fseek(f, 0, SEEK_END);
+	long size = ftell(f);
+	fseek(f, 0, SEEK_SET);
+	if (size <= 0 || size > PHOTO_MAX_BYTES) {
+		fclose(f);
+		return false;
+	}
+	uint8_t *file = malloc((size_t)size);
+	if (!file || fread(file, 1, (size_t)size, f) != (size_t)size) {
+		free(file);
+		fclose(f);
+		return false;
+	}
+	fclose(f);
+
+	int w = 0, h = 0, channels = 0;
+	uint8_t *rgba = stbi_load_from_memory(file, (int)size, &w, &h, &channels, 4);
+	free(file);
+	if (!rgba || w <= 0 || h <= 0) {
+		stbi_image_free(rgba);
+		printf("remap: %s cannot be decoded\n", PHOTO_BG_DARK);
+		return false;
+	}
+	uint16_t *out = malloc((size_t)w * (size_t)h * sizeof(uint16_t));
+	if (!out) {
+		stbi_image_free(rgba);
+		return false;
+	}
+	for (int i = 0; i < w * h; i++) {
+		const uint8_t *px = rgba + (size_t)i * 4;
+		int a = px[3];
+		int r = (px[0] * a + 10 * (255 - a) + 127) / 255;
+		int g = (px[1] * a + 14 * (255 - a) + 127) / 255;
+		int b = (px[2] * a + 20 * (255 - a) + 127) / 255;
+		out[i] = pack565(r, g, b);
+	}
+	stbi_image_free(rgba);
+
+	bg_pixels = (uint8_t *)out;
+	bg_dsc.header.magic = LV_IMAGE_HEADER_MAGIC;
+	bg_dsc.header.cf = LV_COLOR_FORMAT_RGB565;
+	bg_dsc.header.w = (uint32_t)w;
+	bg_dsc.header.h = (uint32_t)h;
+	bg_dsc.header.stride = (uint32_t)w * 2;
+	bg_dsc.data_size = (uint32_t)w * (uint32_t)h * 2;
+	bg_dsc.data = bg_pixels;
+
+	bg_img = lv_image_create(remap_screen);
+	lv_image_set_src(bg_img, &bg_dsc);
+	lv_obj_set_pos(bg_img, 0, 0);
+	lv_obj_set_clickable(bg_img, false);
+	lv_obj_set_ignore_layout(bg_img, true);
+	lv_obj_move_background(bg_img);
+	return true;
+}
+
 static void photos_show(void) {
+	if (g_one_flank && theme_is_dark()) {
+		side_free(&play_side);
+		side_free(&vol_side);
+		bg_load();
+		return;
+	}
+	bg_free();
 	side_load(&play_side, theme()->screen_bg);
 	side_load(&vol_side, theme()->screen_bg);
 }
 
 static void photos_free(void) {
+	bg_free();
 	side_free(&play_side);
 	side_free(&vol_side);
 }
@@ -450,35 +560,50 @@ static void build_double_dialog(gui_config_t *cfg, const hit_t *hits, int hit_co
 	lv_obj_center(done_label);
 }
 
+#define REMAP_CYAN   lv_color_hex(0x00F0FF)
+#define REMAP_YELLOW lv_color_hex(0xFCEE0A)
+
+static void style_baked_btn(lv_obj_t *btn, lv_color_t tint) {
+	lv_obj_set_style_radius(btn, 0, 0);
+	lv_obj_set_style_border_width(btn, 0, 0);
+	lv_obj_set_style_border_opa(btn, LV_OPA_TRANSP, 0);
+	lv_obj_set_style_shadow_width(btn, 0, 0);
+	lv_obj_set_style_bg_color(btn, tint, 0);
+	lv_obj_set_style_bg_opa(btn, LV_OPA_10, 0);
+	lv_obj_set_style_bg_color(btn, tint, LV_STATE_PRESSED);
+	lv_obj_set_style_bg_opa(btn, LV_OPA_30, LV_STATE_PRESSED);
+	lv_obj_set_style_bg_color(btn, tint, LV_STATE_FOCUSED);
+	lv_obj_set_style_bg_opa(btn, LV_OPA_20, LV_STATE_FOCUSED);
+}
+
 // The row, in the free space under the last button's row.
 static void build_double_row(gui_config_t *cfg, int x, int y, int w) {
 	lv_obj_t *row = lv_btn_create(remap_screen);
-	lv_obj_set_pos(row, x, y);
-	lv_obj_set_size(row, w, LV_SIZE_CONTENT);
-	lv_obj_add_style(row, &theme_style_card, 0);
-	lv_obj_add_style(row, &theme_style_card_pressed, LV_STATE_PRESSED);
-	lv_obj_set_style_radius(row, 10, 0);
-	lv_obj_set_style_border_width(row, 0, 0);
-	lv_obj_set_style_shadow_width(row, 0, 0);
-	lv_obj_set_style_pad_hor(row, 14, 0);
-	lv_obj_set_style_pad_ver(row, 10, 0);
-	lv_obj_set_style_pad_row(row, 2, 0);
+	lv_obj_set_pos(row, R1_DARK_DBL_ROW.x, R1_DARK_DBL_ROW.y);
+	lv_obj_set_size(row, R1_DARK_DBL_ROW.w, R1_DARK_DBL_ROW.h);
+	style_baked_btn(row, REMAP_YELLOW);
+	lv_obj_set_style_pad_hor(row, 12, 0);
+	lv_obj_set_style_pad_ver(row, 6, 0);
+	lv_obj_set_style_pad_row(row, 4, 0);
 	lv_obj_set_scrollable(row, false);
 	lv_obj_set_flex_flow(row, LV_FLEX_FLOW_COLUMN);
+	lv_obj_set_flex_align(row, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
 	lv_obj_add_event_cb(row, double_open_cb, LV_EVENT_CLICKED, NULL);
+	(void)x; (void)y; (void)w;
 
 	lv_obj_t *name = lv_label_create(row);
 	lv_label_set_text(name, tr("remap_double_click"));
 	lv_label_set_long_mode(name, LV_LABEL_LONG_DOT);
 	lv_obj_set_width(name, lv_pct(100));
 	lv_obj_add_style(name, &theme_style_text, 0);
+	lv_obj_set_style_text_color(name, REMAP_YELLOW, 0);
 	lv_obj_set_style_text_font(name, &font_ui_22, 0);
 
 	double_value = lv_label_create(row);
 	lv_label_set_long_mode(double_value, LV_LABEL_LONG_WRAP);
 	lv_obj_set_width(double_value, lv_pct(100));
-	lv_obj_add_style(double_value, &theme_style_text_dim, 0);
-	lv_obj_set_style_text_font(double_value, &font_ui_18, 0);
+	lv_obj_add_style(double_value, &theme_style_text, 0);
+	lv_obj_set_style_text_font(double_value, &font_ui_16, 0);
 	(void)cfg;
 }
 
@@ -553,52 +678,53 @@ static void build_side(side_t *side, gui_config_t *cfg) {
 
 	for (int i = 0; i < side->hit_count; i++) {
 		const hit_t *hit = &side->hits[i];
+		bool baked = (g_one_flank && i < 4);
 		int centre = side->y + hit->y + hit->h / 2;
 
-		// The touch rectangle over the button in the photo. Invisible: what is
-		// seen is the photographed button itself.
 		lv_obj_t *zone = lv_obj_create(remap_screen);
 		lv_obj_remove_style_all(zone);
-		lv_obj_set_pos(zone, hit_x, side->y + hit->y);
-		lv_obj_set_size(zone, HIT_W, hit->h);
+		if (baked) {
+			lv_obj_set_pos(zone, R1_DARK_ZONES[i].x, R1_DARK_ZONES[i].y);
+			lv_obj_set_size(zone, R1_DARK_ZONES[i].w, R1_DARK_ZONES[i].h);
+		} else {
+			lv_obj_set_pos(zone, hit_x, side->y + hit->y);
+			lv_obj_set_size(zone, HIT_W, hit->h);
+		}
 		lv_obj_set_clickable(zone, true);
 		lv_obj_set_scrollable(zone, false);
 		lv_obj_add_event_cb(zone, pick_clicked_cb, LV_EVENT_CLICKED, (void *)(intptr_t)hit->button);
 
-		// The leader line tying a button to its row. Eighteen pixels of nothing,
-		// but without it rows stacked next to closely spaced buttons have to be
-		// matched up by eye.
-		lv_obj_t *leader = lv_obj_create(remap_screen);
-		lv_obj_remove_style_all(leader);
-		lv_obj_set_pos(leader, leader_x, centre - 1);
-		lv_obj_set_size(leader, LEADER_W, 2);
-		lv_obj_set_style_bg_color(leader, theme()->text_secondary, 0);
-		lv_obj_set_style_bg_opa(leader, LV_OPA_40, 0);
+		if (!baked) {
+			lv_obj_t *leader = lv_obj_create(remap_screen);
+			lv_obj_remove_style_all(leader);
+			lv_obj_set_pos(leader, leader_x, centre - 1);
+			lv_obj_set_size(leader, LEADER_W, 2);
+			lv_obj_set_style_bg_color(leader, REMAP_CYAN, 0);
+			lv_obj_set_style_bg_opa(leader, LV_OPA_COVER, 0);
+		}
 
-		// The row: what that button does. It is touchable too, because a
-		// 260-pixel target is easier to hit than an 86-pixel one.
 		lv_obj_t *row = lv_btn_create(remap_screen);
 		rows[hit->button] = row;
-		lv_obj_set_pos(row, col_x, centre - row_h / 2);
-		lv_obj_set_size(row, col_w, row_h);
-		lv_obj_add_style(row, &theme_style_card, 0);
-		lv_obj_add_style(row, &theme_style_card_pressed, LV_STATE_PRESSED);
-		lv_obj_set_style_radius(row, 10, 0);
-		lv_obj_set_style_border_width(row, 0, 0);
-		lv_obj_set_style_shadow_width(row, 0, 0);
-		lv_obj_set_style_pad_hor(row, 14, 0);
+		int rw = baked ? R1_DARK_ROWS[i].w : col_w;
+		if (baked) {
+			lv_obj_set_pos(row, R1_DARK_ROWS[i].x, R1_DARK_ROWS[i].y);
+			lv_obj_set_size(row, R1_DARK_ROWS[i].w, R1_DARK_ROWS[i].h);
+		} else {
+			lv_obj_set_pos(row, col_x, centre - row_h / 2);
+			lv_obj_set_size(row, col_w, row_h);
+		}
+		style_baked_btn(row, REMAP_CYAN);
+		lv_obj_set_style_pad_hor(row, 12, 0);
 		lv_obj_set_scrollable(row, false);
 		lv_obj_add_event_cb(row, pick_clicked_cb, LV_EVENT_CLICKED, (void *)(intptr_t)hit->button);
 
 		lv_obj_t *value = lv_label_create(row);
 		value_labels[hit->button] = value;
 		lv_label_set_long_mode(value, LV_LABEL_LONG_DOT);
-		lv_obj_set_width(value, col_w - 28);
-		// One line, cut with dots: the rows sit a few pixels apart, and a name
-		// that wrapped would spill out of its row onto the next one. The size
-		// is chosen with the text, in refresh_values().
+		lv_obj_set_width(value, rw - 24);
 		lv_obj_set_height(value, lv_font_get_line_height(row_font));
 		lv_obj_add_style(value, &theme_style_text, 0);
+		lv_obj_set_style_text_color(value, REMAP_CYAN, 0);
 		lv_obj_set_style_text_font(value, row_font, 0);
 		lv_obj_align(value, LV_ALIGN_LEFT_MID, 0, 0);
 	}
@@ -637,6 +763,7 @@ void remap_init(gui_config_t *cfg) {
 		model = sysinfo_model_by_panel(cfg->screen_width, cfg->screen_height);
 	}
 	bool one_flank = model && model->one_flank;
+	g_one_flank = one_flank;
 
 	lv_obj_t *title = settingsrow_title(remap_screen, cfg, "remap_buttons");
 	settingsrow_title_corner_slots(title, cfg, 0);

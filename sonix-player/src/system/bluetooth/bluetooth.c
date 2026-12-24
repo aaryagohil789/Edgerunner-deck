@@ -23,6 +23,8 @@
 #include <unistd.h>
 
 #include "src/system/bluetooth/airpods.h"
+#include "src/system/core/cyberware.h"
+#include "src/system/audio/alsa-controls.h"
 #include "src/system/audio/audio.h"
 #include "src/system/bluetooth/btlog.h"
 #include "src/system/bluetooth/btreceiver.h"
@@ -2306,6 +2308,15 @@ static void bring_stack_down(bool deliberate) {
 	pthread_mutex_unlock(&lock);
 
 	apply_output_routing();
+
+	if (headphone_jack_state() != JACK_NONE) {
+		int vol = get_volume_percent();
+		cyberware_cfg_t *cw = cyberware_cfg();
+		if (cw->safe_cap_enabled && vol > cw->safe_cap_vol) {
+			vol = cw->safe_cap_vol;
+		}
+		set_volume_percent(vol);
+	}
 
 	if (was_on_bluealsa && !audio_suspend_quiesce(1500)) {
 		fprintf(stderr, "bluetooth: the device was still busy; stopping bluealsa under it\n");

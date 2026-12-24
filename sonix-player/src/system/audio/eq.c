@@ -552,6 +552,7 @@ bool eq_preset_load(const char *name) {
 	}
 	settings_version++;
 	config_save();
+	achievements_on_preset_loaded(name); /* achievements */
 	return true;
 }
 
@@ -1048,6 +1049,7 @@ bool peq_preset_load(const char *name, int *ignored) {
 	if (ignored) {
 		*ignored = dropped;
 	}
+	achievements_on_preset_loaded(name); /* achievements */
 	return true;
 }
 

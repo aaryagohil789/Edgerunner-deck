@@ -44,6 +44,20 @@ static char names[MAX_PICTURES][NAME_MAX_LEN];
 static int count;
 static lv_obj_t *empty_label;
 
+typedef struct {
+	const char *id;
+	const char *label;
+	const char *path;
+} bootlogo_preset_t;
+
+static const bootlogo_preset_t k_presets[] = {
+	{ "preset:edgerunner_cyan",   "Edgerunner Cyan",     "/etc/boot-logo/presets/02_edgerunner_cyan_yellow.jpg" },
+	{ "preset:cyberpunk_red",     "Cyberpunk Red",       "/etc/boot-logo/presets/03_cyberpunk_red_terminal.jpg" },
+	{ "preset:bladerunner_purple","Blade Runner Purple", "/etc/boot-logo/presets/04_bladerunner_purple.jpg" },
+};
+#define PRESET_COUNT ((int)(sizeof(k_presets) / sizeof(k_presets[0])))
+static lv_obj_t *preset_checks[PRESET_COUNT];
+
 // True while a picture is being turned into the logo; other picks wait.
 static bool busy;
 
@@ -86,6 +100,9 @@ static void paint_checks(void) {
 	bool custom = bootlogo_has_custom();
 	const char *chosen = config_get("ui", "bootlogo_file", "");
 	lv_obj_set_hidden(default_check, custom);
+	for (int i = 0; i < PRESET_COUNT; i++) {
+		lv_obj_set_hidden(preset_checks[i], !custom || strcmp(chosen, k_presets[i].id) != 0);
+	}
 	for (int i = 0; i < count; i++) {
 		lv_obj_set_hidden(checks[i], !custom || strcmp(names[i], chosen) != 0);
 	}
@@ -156,6 +173,30 @@ static void pick_cb(lv_event_t *e) {
 	toast_busy("bootlogo_working");
 }
 
+static void preset_cb(lv_event_t *e) {
+	int index = (int)(intptr_t)lv_event_get_user_data(e);
+	if (busy || switcher_back_drag_active() || index < 0 || index >= PRESET_COUNT) {
+		return;
+	}
+	job_t *job = calloc(1, sizeof(*job));
+	if (!job || (size_t)snprintf(job->path, sizeof(job->path), "%s", k_presets[index].path) >= sizeof(job->path)) {
+		free(job);
+		toast_error("bootlogo_failed");
+		return;
+	}
+	snprintf(job->name, sizeof(job->name), "%s", k_presets[index].id);
+
+	pthread_t thread;
+	if (pthread_create(&thread, NULL, job_main, job) != 0) {
+		free(job);
+		toast_error("bootlogo_failed");
+		return;
+	}
+	pthread_detach(thread);
+	busy = true;
+	toast_busy("bootlogo_working");
+}
+
 static void default_cb(lv_event_t *e) {
 	(void)e;
 	if (busy || switcher_back_drag_active() || !bootlogo_has_custom()) {
@@ -204,7 +245,15 @@ void bootlogopage_init(gui_config_t *cfg) {
 
 	lv_obj_t *default_row = settingsrow_action(container, "bootlogo_default", default_cb, NULL);
 	default_check = add_check(default_row);
-	add_note(container, "bootlogo_note");
+	for (int i = 0; i < PRESET_COUNT; i++) {
+		lv_obj_t *row = settingsrow_action(container, "", preset_cb, (void *)(intptr_t)i);
+		lv_label_set_text(settingsrow_name_label(row), k_presets[i].label);
+		preset_checks[i] = add_check(row);
+		settingsrow_name_lines(row, 1);
+	}
+	lv_obj_t *note = add_note(container, "bootlogo_note");
+	lv_obj_set_style_text_color(note, lv_color_hex(0xFF003C), 0);
+	lv_obj_set_style_text_opa(note, LV_OPA_COVER, 0);
 
 	for (int i = 0; i < MAX_PICTURES; i++) {
 		rows[i] = settingsrow_action(container, "", pick_cb, (void *)(intptr_t)i);
@@ -213,6 +262,8 @@ void bootlogopage_init(gui_config_t *cfg) {
 		lv_obj_set_hidden(rows[i], true);
 	}
 	empty_label = add_note(container, "bootlogo_empty");
+	lv_obj_set_style_text_color(empty_label, lv_color_hex(0xFCEE0A), 0);
+	lv_obj_set_style_text_opa(empty_label, LV_OPA_COVER, 0);
 
 	lv_obj_add_event_cb(bootlogopage_screen, loaded_cb, LV_EVENT_SCREEN_LOADED, NULL);
 	switcher_attach_back_gesture(bootlogopage_screen);

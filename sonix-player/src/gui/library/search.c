@@ -57,11 +57,42 @@ typedef enum {
 	CAT_TRACKS = 0,
 	CAT_ALBUMS,
 	CAT_ARTISTS,
+	CAT_PLAYLISTS,
 	CAT_COUNT,
 } category_t;
 
-static const library_list_t CAT_KIND[CAT_COUNT] = {LIBRARY_LIST_TRACKS, LIBRARY_LIST_ALBUMS, LIBRARY_LIST_ARTISTS};
-static const char *const CAT_LABEL[CAT_COUNT] = {"search_tracks_2", "albums", "artists"};
+static const library_list_t CAT_KIND[CAT_COUNT] = {LIBRARY_LIST_TRACKS, LIBRARY_LIST_ALBUMS, LIBRARY_LIST_ARTISTS, LIBRARY_LIST_PLAYLIST};
+static const char *const CAT_LABEL[CAT_COUNT] = {"search_tracks_2", "albums", "artists", "playlists"};
+
+#define SEARCH_PLAYLIST_MAX 128
+static char playlist_hits[SEARCH_PLAYLIST_MAX][128];
+static int playlist_hit_count;
+
+static bool search_icontains(const char *hay, const char *needle) {
+	if (!needle || !needle[0]) return true;
+	if (!hay) return false;
+	for (const char *h = hay; *h; h++) {
+		const char *a = h, *b = needle;
+		while (*a && *b) {
+			char ca = (*a >= 'A' && *a <= 'Z') ? (char)(*a + 32) : *a;
+			char cb = (*b >= 'A' && *b <= 'Z') ? (char)(*b + 32) : *b;
+			if (ca != cb) break;
+			a++; b++;
+		}
+		if (!*b) return true;
+	}
+	return false;
+}
+
+static bool search_playlist_cb(const char *name, void *user) {
+	const char *q = (const char *)user;
+	if (playlist_hit_count >= SEARCH_PLAYLIST_MAX) return false;
+	if (search_icontains(name, q)) {
+		snprintf(playlist_hits[playlist_hit_count], sizeof(playlist_hits[0]), "%s", name);
+		playlist_hit_count++;
+	}
+	return true;
+}
 
 static lv_obj_t *field;		// the textarea the keyboard types into
 static lv_obj_t *clear_btn; // the x that empties it
@@ -364,6 +395,10 @@ static void row_bind(row_t *row, int index, const hit_t *hit) {
 	case CAT_ALBUMS:
 		row->glyph = &icon_album;
 		break;
+	case CAT_PLAYLISTS:
+		row->glyph = &icon_music2;
+		row->path[0] = '\0';
+		break;
 	default:
 		// An artist row never carries artwork: the glyph is the final image,
 		// not a stand-in.
@@ -382,6 +417,11 @@ static void row_bind(row_t *row, int index, const hit_t *hit) {
 	// Who it is by, under the title: a track's artist, an album's artist.
 	if (current_cat != CAT_ARTISTS && hit->artist[0]) {
 		lv_label_set_text(row->subtitle, hit->artist);
+		if (current_cat == CAT_PLAYLISTS) {
+			lv_obj_set_style_text_color(row->subtitle, lv_color_hex(0xFCEE0A), 0);
+		} else {
+			lv_obj_remove_local_style_prop(row->subtitle, LV_STYLE_TEXT_COLOR, 0);
+		}
 		lv_obj_set_hidden(row->subtitle, false);
 	} else {
 		lv_obj_set_hidden(row->subtitle, true);
@@ -406,7 +446,7 @@ static void row_unbind(row_t *row) {
 static void window_update(void) {
 	library_index_t *ix = cat_ix[current_cat];
 	int count = cat_count[current_cat];
-	if (!ix || count <= 0) {
+	if ((!ix && current_cat != CAT_PLAYLISTS) || count <= 0) {
 		for (int i = 0; i < SEARCH_POOL; i++) {
 			row_unbind(&rows[i]);
 		}
@@ -433,6 +473,15 @@ static void window_update(void) {
 	}
 	if (wanted) {
 		static hit_t hits[SEARCH_POOL];
+		if (current_cat == CAT_PLAYLISTS) {
+			for (int i = 0; i < last - first; i++) {
+				const char *pname = playlist_hits[first + i];
+				snprintf(hits[i].name, sizeof(hits[i].name), "%s", pname);
+				hits[i].path[0] = '\0';
+				int n = playlists_count_tracks(pname);
+				snprintf(hits[i].artist, sizeof(hits[i].artist), n == 1 ? "1 track" : "%d tracks", n);
+			}
+		} else {
 		window_ctx_t ctx = {hits, 0};
 		library_index_window(ix, first, last - first, window_cb, &ctx);
 		if (ctx.count < last - first) {
@@ -442,6 +491,7 @@ static void window_update(void) {
 				run_search(searched, true);
 			}
 			return;
+		}
 		}
 		for (int index = first; index < last; index++) {
 			row_t *row = &rows[index % SEARCH_POOL];
@@ -494,6 +544,11 @@ static void row_clicked_cb(lv_event_t *e) {
 	case CAT_ALBUMS:
 		if (row->name[0]) {
 			medialist_open(row->name, LIBRARY_LIST_TRACKS, LIBRARY_FILTER_ALBUM, row->name);
+		}
+		break;
+	case CAT_PLAYLISTS:
+		if (row->name[0]) {
+			medialist_open(row->name, LIBRARY_LIST_PLAYLIST, LIBRARY_FILTER_NONE, row->name);
 		}
 		break;
 	default:
@@ -567,8 +622,12 @@ static void row_create(row_t *row) {
 static void pill_paint(category_t cat) {
 	bool on = cat == current_cat;
 	lv_obj_set_style_bg_color(pill[cat], on ? theme()->accent : theme()->surface_pressed, 0);
-	lv_obj_set_style_text_color(pill_name[cat], on ? lv_color_white() : theme()->text_primary, 0);
-	lv_obj_set_style_text_color(pill_count[cat], on ? lv_color_white() : theme()->text_secondary, 0);
+	lv_obj_set_style_bg_opa(pill[cat], on ? LV_OPA_20 : LV_OPA_10, 0);
+	lv_obj_set_style_border_width(pill[cat], on ? 2 : 1, 0);
+	lv_obj_set_style_border_color(pill[cat], on ? theme()->accent : theme()->surface_pressed, 0);
+	lv_obj_set_style_border_opa(pill[cat], on ? LV_OPA_COVER : LV_OPA_40, 0);
+	lv_obj_set_style_text_color(pill_name[cat], on ? lv_color_hex(0xFCEE0A) : theme()->text_primary, 0);
+	lv_obj_set_style_text_color(pill_count[cat], on ? lv_color_hex(0xFCEE0A) : theme()->text_secondary, 0);
 }
 
 static void pills_paint(void) {
@@ -645,6 +704,7 @@ static void results_clear(void) {
 		cat_count[i] = 0;
 		cat_scroll[i] = 0;
 	}
+	playlist_hit_count = 0;
 	searched[0] = '\0';
 	lv_obj_set_height(body, 0);
 	lv_obj_set_hidden(pills, true);
@@ -674,8 +734,15 @@ static void run_search(const char *query, bool keep_place) {
 	snprintf(searched, sizeof(searched), "%s", wanted);
 	int total = 0;
 	for (int i = 0; i < CAT_COUNT; i++) {
-		cat_ix[i] = library_index_open(CAT_KIND[i], LIBRARY_FILTER_SEARCH, wanted, LIBRARY_ORDER_DEFAULT, false);
-		cat_count[i] = library_index_count(cat_ix[i]);
+		if (i == CAT_PLAYLISTS) {
+			playlist_hit_count = 0;
+			playlists_for_each(search_playlist_cb, wanted);
+			cat_ix[i] = NULL;
+			cat_count[i] = playlist_hit_count;
+		} else {
+			cat_ix[i] = library_index_open(CAT_KIND[i], LIBRARY_FILTER_SEARCH, wanted, LIBRARY_ORDER_DEFAULT, false);
+			cat_count[i] = library_index_count(cat_ix[i]);
+		}
 		total += cat_count[i];
 		if (keep_place) {
 			cat_scroll[i] = scroll[i];

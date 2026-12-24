@@ -1,4 +1,5 @@
 #include "playlistpage.h"
+#include "src/gui/library/search.h"
 
 #include <pthread.h>
 #include <stdio.h>
@@ -1371,12 +1372,33 @@ static void screen_loaded_cb(lv_event_t *e) {
 	}
 }
 
+static void search_btn_cb(lv_event_t *e) {
+	(void)e;
+	search_open();
+}
+
 void playlistpage_init(gui_config_t *cfg) {
 	config = cfg;
 
 	playlistpage_screen = lv_obj_create(NULL);
 	lv_obj_add_style(playlistpage_screen, &theme_style_screen, 0);
 	title_label = settingsrow_title(playlistpage_screen, cfg, "playlists");
+	{
+		lv_obj_t *sbtn = lv_btn_create(playlistpage_screen);
+		lv_obj_set_size(sbtn, 56, 56);
+		lv_obj_align(sbtn, LV_ALIGN_TOP_RIGHT, -(cfg->padding + 56 + 4), cfg->padding + cfg->top_bar_height);
+		lv_obj_set_style_bg_opa(sbtn, LV_OPA_TRANSP, 0);
+		lv_obj_set_style_border_width(sbtn, 0, 0);
+		lv_obj_set_style_shadow_width(sbtn, 0, 0);
+		lv_obj_set_style_pad_all(sbtn, 0, 0);
+		lv_obj_add_event_cb(sbtn, search_btn_cb, LV_EVENT_CLICKED, NULL);
+		lv_obj_t *sglyph = lv_image_create(sbtn);
+		lv_image_set_src(sglyph, &icon_search);
+		lv_obj_add_style(sglyph, &theme_style_icon, 0);
+		lv_obj_set_style_image_recolor(sglyph, lv_color_hex(0xFF003C), 0);
+		lv_obj_set_style_image_recolor_opa(sglyph, LV_OPA_COVER, 0);
+		lv_obj_center(sglyph);
+	}
 
 	int content_top = settingsrow_content_top(cfg);
 

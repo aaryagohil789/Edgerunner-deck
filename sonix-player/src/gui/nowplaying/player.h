@@ -159,5 +159,9 @@ bool player_cover_copy(int size, cover_image_t *out, uint64_t *id);
 void player_set_statusbar_always(bool on);
 bool player_statusbar_always(void);
 
+// Stops playback, closes decoder/file/ALSA PCM, frees cover/backdrop
+// bitmaps, and resets Now Playing to stopped while keeping the queue intact.
+void player_stop_and_unload(bool show_toast);
+
 
 #endif

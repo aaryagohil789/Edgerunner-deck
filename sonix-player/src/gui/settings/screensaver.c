@@ -338,6 +338,12 @@ static void refresh_content(void) {
 		scrolltext_set(title_label, "");
 		scrolltext_set(artist_label, "");
 	}
+	bool has_media = state.live || state.current_file[0] != '\0';
+	lv_obj_set_hidden(info_strip, !has_media);
+	if (!has_media) {
+		lv_obj_set_style_bg_image_src(info_strip, NULL, 0);
+		lv_obj_set_style_bg_opa(info_strip, LV_OPA_TRANSP, 0);
+	}
 
 	// Recorded whatever is being drawn: the tick above compares it to notice a
 	// track change, and in Images mode a track change still has to redraw the
@@ -346,6 +352,11 @@ static void refresh_content(void) {
 
 	if (source == SCREENSAVER_SOURCE_IMAGES) {
 		draw_from_folder();
+		lv_obj_set_hidden(info_strip, !has_media);
+		if (!has_media) {
+			lv_obj_set_style_bg_image_src(info_strip, NULL, 0);
+			lv_obj_set_style_bg_opa(info_strip, LV_OPA_TRANSP, 0);
+		}
 		refresh_clock();
 		return;
 	}
@@ -382,10 +393,9 @@ static void refresh_content(void) {
 		lv_obj_set_style_bg_image_src(info_strip, backdrop, 0);
 		lv_obj_set_style_bg_opa(info_strip, LV_OPA_TRANSP, 0);
 	} else {
-		// No artwork at all: a plain dark strip carries the text instead.
 		lv_obj_set_style_bg_image_src(info_strip, NULL, 0);
 		lv_obj_set_style_bg_color(info_strip, lv_color_black(), 0);
-		lv_obj_set_style_bg_opa(info_strip, LV_OPA_60, 0);
+		lv_obj_set_style_bg_opa(info_strip, has_media ? LV_OPA_60 : LV_OPA_TRANSP, 0);
 	}
 
 	refresh_clock();
@@ -511,9 +521,13 @@ void screensaver_release_artwork(void) {
 	lv_image_set_src(cover_img, NULL);
 	lv_obj_set_hidden(cover_img, true);
 	lv_obj_set_hidden(cover_placeholder, false);
+	device_state_t rel_state;
+	device_state_get(&rel_state);
+	bool rel_has_media = rel_state.live || rel_state.current_file[0] != '\0';
 	lv_obj_set_style_bg_image_src(info_strip, NULL, 0);
 	lv_obj_set_style_bg_color(info_strip, lv_color_black(), 0);
-	lv_obj_set_style_bg_opa(info_strip, LV_OPA_60, 0);
+	lv_obj_set_style_bg_opa(info_strip, rel_has_media ? LV_OPA_60 : LV_OPA_TRANSP, 0);
+	lv_obj_set_hidden(info_strip, !rel_has_media);
 }
 
 void screensaver_hide(void) {
@@ -666,6 +680,7 @@ void screensaver_init(gui_config_t *cfg) {
 
 	// The time, in the largest figures the screen has.
 	clock_label = clocklabel_create(info_strip, &font_ui_72, 72, &font_ui_32, 32);
+	lv_obj_set_hidden(clock_label, true);
 	lv_obj_set_style_text_color(clock_label, lv_color_white(), 0);
 	lv_obj_set_style_pad_top(clock_label, 6, 0);
 
