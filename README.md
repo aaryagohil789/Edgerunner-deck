@@ -63,16 +63,6 @@ A custom **Cyberpunk / Edgerunner HUD** fork of **Sonix OS** for the **HiBy R1**
 
 ---
 
-## Fixes & Removals
-
-- **Unofficial Apple Music port:** Excluded from public repo packaging via `.gitignore` *(note: upstream files currently referenced by `audio.c`, `decode.c`, and `device_state.c` remain untouched in source — see repo hygiene notes before publishing)*.
-- **Bluetooth ON/OFF wired audio cutoff:** Restores wired headphone route/volume and reopens `pcm_handle` immediately when disabling Bluetooth during playback.
-- **Safe-Mode / boot volume handling:** Clamps restored wired volume on BT teardown so it cannot overwrite the Safe-Mode cap.
-- **Hardware button hold guards:** Filters kernel autorepeat (`EV_KEY` value `2`) and keeps `NETRUNNER` hold state latched until release so holds never double-fire volume steps.
-- **UI & contrast cleanup:** Fixed Bluetooth `Paired devices` / `Other devices` Acid Yellow headings, AirPlay status text Edgerunner Red color, Firmware Update / 3-dots popover opacity and safe-frame bounds, and stacked Settings **Lock Profile** layout so `NETRUNNER` never clips or shrinks.
-
----
-
 ## Build & Pack Instructions
 
 Verified targets in `sonix-player/Makefile` (run inside WSL / Linux with the MIPS32r2 toolchain configured):
