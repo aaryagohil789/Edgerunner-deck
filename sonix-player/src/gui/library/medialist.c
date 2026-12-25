@@ -18,6 +18,7 @@
 #include "src/gui/shell/icons.h"
 #include "src/gui/settings/musicsettings.h"
 #include "src/gui/nowplaying/player.h"
+#include "src/gui/shell/miniplayer.h"
 #include "src/gui/library/libraryscan.h"
 #include "src/gui/library/playlistpage.h"
 #include "src/gui/shell/popover.h"
@@ -1990,6 +1991,9 @@ void medialist_refresh_visible(void) {
 	lv_obj_t *active = lv_screen_active();
 	for (size_t i = 0; i < sizeof(panels) / sizeof(panels[0]); i++) {
 		if (panels[i]->rows[0].button && active == panels[i]->screen) {
+			if (panels[i]->list) {
+				lv_obj_set_style_pad_bottom(panels[i]->list, miniplayer_is_visible() ? miniplayer_height() : 0, 0);
+			}
 			window_update(panels[i]);
 			return;
 		}

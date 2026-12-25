@@ -58,6 +58,7 @@
 #include "src/gui/nowplaying/player.h"
 #include "src/gui/library/playlistpage.h"
 #include "src/gui/settings/powersettings.h"
+#include "src/gui/shell/miniplayer.h"
 #include "src/gui/shell/powermenu.h"
 #include "src/gui/shell/quickpanel.h"
 #include "src/gui/bluetooth/btreceiverpage.h"
@@ -846,6 +847,7 @@ void gui_init(gui_config_t *cfg) {
 
 	// Volume HUD and the power menu, both above every page.
 	volume_overlay_init(cfg);
+	miniplayer_init(cfg);
 	powermenu_init(cfg);
 
 	// On a first boot the clock panel comes straight up over everything else:

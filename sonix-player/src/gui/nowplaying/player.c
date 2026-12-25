@@ -37,7 +37,9 @@
 #include "src/system/streaming/radio.h"
 #include "src/system/audio/audio.h"
 #include "src/system/achievements.h" /* achievements */
+#include "src/gui/shell/miniplayer.h"
 #include "src/system/core/cyberware.h"
+#include "src/system/playback/playback_origin.h"
 #include "src/system/audio/readahead.h"
 #include "src/system/playback/audiobook.h"
 #include "src/system/playback/device_state.h"
@@ -253,6 +255,9 @@ static int polls_since_stop = POLLS_FAST_AFTER_STOP;
 // that doesn't -- the image is simply hidden in the latter case.
 static lv_obj_t *cover_panel;
 static lv_obj_t *cover_img;
+static bool cover_minimized_freed;
+static lv_point_t cover_press_pt;
+static bool cover_tap_ok;
 static lv_obj_t *cover_placeholder_icon;
 
 // Live mode (internet radio). A stream is not a track: it cannot be paused,
@@ -3696,6 +3701,7 @@ static void update_loadout_pill(void);
 
 static void refresh_now_playing(void) {
 	update_loadout_pill();
+	miniplayer_sync();
 	double rpos = -1.0;
 	if (device_state_take_resume_toast(&rpos)) {
 		int secs = (int)rpos;
@@ -4550,8 +4556,11 @@ void player_stop_and_unload(bool show_toast) {
 	if (layout_studio_now) {
 		studio_refresh_cover();
 	}
+	playback_origin_clear();
+	cover_minimized_freed = false;
 	player_refresh_now_playing();
 	apply_playback_status(AUDIO_STATUS_STOPPED);
+	miniplayer_sync();
 	if (show_toast) {
 		toast_plain("STOPPED & UNLOADED");
 	}
@@ -5292,8 +5301,14 @@ void player_sheet_open(bool animate) {
 		// Remember the opener: leaving the player must always land back here,
 		// whatever the pages under the sheet did in the meantime.
 		sheet_under = lv_screen_active();
+		ui_return_ctx_set((uint32_t)(uintptr_t)sheet_under, 0, sheet_under ? lv_obj_get_scroll_y(sheet_under) : 0);
 	}
 	sheet_open = true;
+	miniplayer_set_visible(false);
+	if (cover_minimized_freed) {
+		cover_minimized_freed = false;
+		player_refresh_now_playing();
+	}
 	smooth_timer_sync();
 	back_btn_player_mode(true);
 	lyrics_screen_hold_update();
@@ -5346,6 +5361,7 @@ void player_sheet_close(bool animate) {
 	}
 	// The page underneath stays loaded while the sheet covers it, so nothing
 	// tells it to look at its list again.
+	miniplayer_sync();
 	medialist_refresh_visible();
 
 	if (!animate) {
@@ -5533,6 +5549,52 @@ void player_sheet_attach_drag(lv_obj_t *obj, bool opening) {
 }
 
 // Builds the player sheet: artwork, controls and the poll that drives them.
+static void cover_tap_minimize_cb(lv_event_t *e) {
+	lv_event_code_t code = lv_event_get_code(e);
+	lv_indev_t *indev = lv_indev_active();
+	if (code == LV_EVENT_PRESSED) {
+		cover_tap_ok = false;
+		if (indev) {
+			lv_indev_get_point(indev, &cover_press_pt);
+		}
+	} else if (code == LV_EVENT_RELEASED) {
+		if (indev && !lv_indev_get_scroll_obj(indev) && !drag_committed) {
+			lv_point_t cur = {0, 0};
+			lv_indev_get_point(indev, &cur);
+			int32_t dx = cur.x - cover_press_pt.x;
+			int32_t dy = cur.y - cover_press_pt.y;
+			cover_tap_ok = (dx * dx + dy * dy) < (12 * 12);
+		}
+	} else if (code == LV_EVENT_PRESS_LOST) {
+		cover_tap_ok = false;
+	} else if (code == LV_EVENT_CLICKED) {
+		if (!cover_tap_ok || drag_committed || !power_screen_is_on()) {
+			cover_tap_ok = false;
+			return;
+		}
+		cover_tap_ok = false;
+		if (cover_release_cb) {
+			cover_release_cb();
+		}
+		if (cover_img) {
+			lv_image_set_src(cover_img, NULL);
+		}
+		if (player_menu) {
+			lv_obj_set_style_bg_image_src(player_menu, NULL, 0);
+		}
+		lyrics_bg_forget();
+		if (layout_studio_now && studio_bg) {
+			lv_image_set_src(studio_bg, NULL);
+		}
+		cover_free(&current_cover);
+		cover_free(&current_backdrop);
+		cover_show(false);
+		cover_minimized_freed = true;
+		player_sheet_close(false);
+		miniplayer_sync();
+	}
+}
+
 void player_init(gui_config_t *cfg) {
 	// The artwork decodes on the shared worker; make sure it exists before
 	// the first track can be started. Safe to call more than once.
@@ -6011,6 +6073,14 @@ void player_init(gui_config_t *cfg) {
 	cover_panel = lv_obj_create(player_screen);
 	// Dragging the artwork to the right pushes the player back off screen.
 	player_sheet_attach_drag(cover_panel, false);
+	// Short tap on cover art minimizes to previous/origin view & frees cover RGB565 surface.
+	lv_obj_set_style_border_width(cover_panel, 1, LV_STATE_PRESSED);
+	lv_obj_set_style_border_color(cover_panel, HUD_CYAN, LV_STATE_PRESSED);
+	lv_obj_set_style_border_opa(cover_panel, LV_OPA_COVER, LV_STATE_PRESSED);
+	lv_obj_add_event_cb(cover_panel, cover_tap_minimize_cb, LV_EVENT_PRESSED, NULL);
+	lv_obj_add_event_cb(cover_panel, cover_tap_minimize_cb, LV_EVENT_RELEASED, NULL);
+	lv_obj_add_event_cb(cover_panel, cover_tap_minimize_cb, LV_EVENT_PRESS_LOST, NULL);
+	lv_obj_add_event_cb(cover_panel, cover_tap_minimize_cb, LV_EVENT_CLICKED, NULL);
 	// Studio stretches the panel down over the top of the controls, where the
 	// taller shape of the track can reach: presses there go to the slider.
 	lv_obj_set_adv_hittest(cover_panel, true);

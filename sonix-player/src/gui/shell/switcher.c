@@ -1,5 +1,6 @@
 #include "src/gui/shell/settingsrow.h"
 #include "switcher.h"
+#include "src/gui/shell/miniplayer.h"
 
 #include <stdio.h>
 
@@ -531,6 +532,7 @@ static void load_screen(lv_obj_t *target_screen) {
 	theme_notify_screen_shown(target_screen);
 
 	lv_screen_load(target_screen);
+	miniplayer_sync();
 }
 
 // Pages that have something to say before they will let go of the chevron.

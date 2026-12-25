@@ -14,6 +14,7 @@
 #include "src/system/library/metadata.h"
 #include "src/system/playback/audiobook.h"
 #include "src/system/playback/playhistory.h"
+#include "src/system/playback/playback_origin.h"
 #include "src/system/playback/playlist.h"
 #include "src/system/remote/dlna.h"
 #include "src/system/streaming/ampstream.h"
@@ -665,6 +666,7 @@ void device_state_restore_file(const char *filepath, double position) {
 	}
 
 	playlist_load_folder(folder, filename);
+	playback_origin_set_path(SRC_FOLDER, folder, playlist_current_index());
 
 	strncpy(current_metadata_file, filepath, sizeof(current_metadata_file) - 1);
 	current_metadata_file[sizeof(current_metadata_file) - 1] = '\0';
@@ -837,6 +839,7 @@ void device_state_play_file_at(const char *filepath, double position) {
 	}
 
 	playlist_load_folder(folder, filename);
+	playback_origin_set_path(SRC_FOLDER, folder, playlist_current_index());
 
 	history_leave_for(filepath, position);
 	radio_clear();
@@ -871,6 +874,7 @@ void device_state_play_file(const char *filepath) {
 	}
 
 	playlist_load_folder(folder, filename);
+	playback_origin_set_path(SRC_FOLDER, folder, playlist_current_index());
 
 	load_and_play(filepath);
 }
@@ -881,6 +885,7 @@ bool device_state_play_index(library_index_t *ix, int start_index) {
 	if (!playlist_load_index(ix, start_index)) {
 		return false;
 	}
+	playback_origin_set_id(SRC_ALL_TRACKS, 0, start_index);
 
 	char path[512];
 	if (!playlist_current_path(path, sizeof(path))) {
@@ -895,6 +900,7 @@ void device_state_play_list(const char *const *list, int count, int start_index)
 		return;
 	}
 	playlist_load_paths(list, count, start_index);
+	playback_origin_set_id(SRC_PLAYLIST, 0, start_index);
 
 	char path[512];
 	if (playlist_current_path(path, sizeof(path))) {
@@ -911,6 +917,7 @@ void device_state_play_list_ordered_at(const char *const *list, int count, int s
 		return;
 	}
 	playlist_load_paths_ordered(list, count, start_index);
+	playback_origin_set_id(SRC_PLAYLIST, 0, start_index);
 
 	// Chosen from a list: an episode picks up where it was left even when it is
 	// the one already loaded.
@@ -925,6 +932,11 @@ void device_state_play_list_ordered_at(const char *const *list, int count, int s
 bool device_state_play_queue_index(int index) {
 	if (!playlist_set_current(index)) {
 		return false;
+	}
+	if (playback_origin_get()->origin_type == SRC_NONE) {
+		playback_origin_set_id(SRC_ALL_TRACKS, 0, index);
+	} else {
+		playback_origin_set_index(index);
 	}
 	started_file[0] = '\0';
 	char path[512];
@@ -1331,6 +1343,7 @@ bool device_state_advance_auto(char *out_path, size_t out_size) {
 		} else {
 			load_and_play(next);
 		}
+		playback_origin_set_index(playlist_current_index());
 		if (out_path && out_size > 0) {
 			snprintf(out_path, out_size, "%s", next);
 		}
@@ -1443,6 +1456,7 @@ static void playlist_resync_to_current(void) {
 	}
 
 	playlist_load_folder(folder, filename);
+	playback_origin_set_path(SRC_FOLDER, folder, playlist_current_index());
 }
 
 bool device_state_next(char *out_path, size_t out_size) {
@@ -1684,6 +1698,7 @@ void device_state_unload(void) {
 	}
 	audio_unload();
 	library_playback_state_clear();
+	playback_origin_clear();
 	current_metadata_file[0] = '\0';
 	memset(&current_metadata, 0, sizeof(current_metadata));
 	interrupted_file[0] = '\0';

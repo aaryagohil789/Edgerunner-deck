@@ -38,6 +38,7 @@
 #include "src/system/input/keymap.h"
 #include "src/system/core/cyberware.h"
 #include "src/system/core/panel.h"
+#include "src/system/playback/playback_origin.h"
 #include "src/system/playback/playlist.h"
 #include "src/system/streaming/qobuzcache.h"
 #include "src/system/streaming/podcastcache.h"
@@ -1572,20 +1573,25 @@ static void repeat_held(int code, bool headset, uint32_t hold_ms) {
 
 static void run_panic_shuffle(void) {
 	const char *folder = cyberware_cfg()->panic_folder;
+	const char *used = NULL;
 	if (folder && folder[0]) {
 		playlist_load_folder(folder, NULL);
+		used = folder;
 	}
 	if (playlist_count() <= 0) {
 		playlist_load_folder("/mnt/sd_0/Music", NULL);
+		used = "/mnt/sd_0/Music";
 	}
 	if (playlist_count() <= 0) {
 		playlist_load_folder("/mnt/sd_0", NULL);
+		used = "/mnt/sd_0";
 	}
 	if (playlist_count() <= 0) {
 		return;
 	}
 	playlist_set_mode(PLAYBACK_MODE_SHUFFLE);
 	device_state_next(NULL, 0);
+	playback_origin_set_path(SRC_FOLDER, used, playlist_current_index());
 	if (!power_screen_is_on()) {
 		audio_trigger_beep_delayed(880, 25, 150);
 	} else {
