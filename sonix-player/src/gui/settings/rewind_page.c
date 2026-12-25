@@ -1,3 +1,4 @@
+#include "src/system/library/library.h"
 #include "rewind_page.h"
 
 #include <stdio.h>
@@ -31,6 +32,8 @@ static lv_obj_t *g_modal;
 static rewind_summary_t *g_sum;
 static cover_image_t g_top_cover;
 static bool g_top_cover_valid;
+static cover_image_t g_top_artist_cover;
+static bool g_top_artist_cover_valid;
 static uint16_t g_viewing_cycle = 1;
 
 static const char *eq_label(uint8_t eq) {
@@ -47,6 +50,10 @@ static void free_rewind_resources(void) {
 	if (g_top_cover_valid) {
 		cover_free(&g_top_cover);
 		g_top_cover_valid = false;
+	}
+	if (g_top_artist_cover_valid) {
+		cover_free(&g_top_artist_cover);
+		g_top_artist_cover_valid = false;
 	}
 	free(g_sum);
 	g_sum = NULL;
@@ -121,6 +128,91 @@ static lv_obj_t *make_card_shell(lv_obj_t *tile, const char *hdr_text) {
 	return card;
 }
 
+
+/* Read-only lookup into library.db for 02 // TOP SIGNAL, 03 // TOP 5 AUDIO SHARDS,
+ * and 04 // MOST SYNCED FIXERS. Resolves real file paths (for cover art) and upgrades
+ * filename/Unknown Artist fallbacks in memory only. Never modifies Rewind/stats files. */
+static uint32_t rw_fnv1a32(const char *s, bool lower_trim) {
+	uint32_t h = 2166136261U;
+	if (!s) return h;
+	const unsigned char *p = (const unsigned char *)s;
+	while (lower_trim && *p && (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n')) p++;
+	size_t len = strlen((const char *)p);
+	while (lower_trim && len > 0) {
+		unsigned char c = p[len - 1];
+		if (c == ' ' || c == '\t' || c == '\r' || c == '\n') len--;
+		else break;
+	}
+	for (size_t i = 0; i < len; i++) {
+		unsigned char c = p[i];
+		if (lower_trim && c >= 'A' && c <= 'Z') c = (unsigned char)(c + 32);
+		h ^= c;
+		h *= 16777619U;
+	}
+	return h;
+}
+
+static bool rw_load_cover_any(const char *path, int size, cover_image_t *out) {
+	if (!path || !path[0]) return false;
+	if (cover_thumb_load(path, false, size, out)) return true;
+	return cover_load_for_file(path, size, size, COVER_FIT_COVER, out);
+}
+
+typedef struct {
+	rewind_summary_t *sum;
+	char *artist_path;
+	size_t artist_path_sz;
+} rw_lib_ctx_t;
+
+static bool rw_lib_match_cb(const char *name, const char *path, const char *artist, void *user) {
+	rw_lib_ctx_t *ctx = user;
+	if (!ctx || !path || !path[0]) return true;
+	uint32_t ph = rw_fnv1a32(path, false);
+	const char *base = strrchr(path, '/');
+	base = base ? base + 1 : path;
+	for (int k = 0; k < 5; k++) {
+		rewind_song_stat_t *s = &ctx->sum->top_songs[k];
+		if (!s->hash || s->path[0]) continue;
+		bool hit = (ph == s->hash) || (s->title[0] && strcasecmp(base, s->title) == 0);
+		if (hit) {
+			snprintf(s->path, sizeof(s->path), "%s", path);
+			if (name && name[0]) {
+				snprintf(s->title, sizeof(s->title), "%s", name);
+			}
+			if (artist && artist[0] && (!s->artist[0] || strcmp(s->artist, "Unknown Artist") == 0)) {
+				snprintf(s->artist, sizeof(s->artist), "%s", artist);
+			}
+		}
+	}
+	if (artist && artist[0]) {
+		uint32_t ah = rw_fnv1a32(artist, true);
+		for (int k = 0; k < 5; k++) {
+			rewind_artist_stat_t *a = &ctx->sum->top_artists[k];
+			if (!a->hash || a->hash != ah) continue;
+			if (!a->artist[0] || strcmp(a->artist, "Unknown Artist") == 0) {
+				snprintf(a->artist, sizeof(a->artist), "%s", artist);
+			}
+			if (k == 0 && ctx->artist_path && !ctx->artist_path[0]) {
+				snprintf(ctx->artist_path, ctx->artist_path_sz, "%s", path);
+			}
+		}
+	}
+	return true;
+}
+
+static void resolve_rewind_from_library(rewind_summary_t *sum, char *artist_path_out, size_t artist_path_sz) {
+	if (!sum) return;
+	if (artist_path_out && artist_path_sz) artist_path_out[0] = '\0';
+	library_index_t *ix = library_index_open(LIBRARY_LIST_TRACKS, LIBRARY_FILTER_NONE, NULL, LIBRARY_ORDER_DEFAULT, false);
+	if (!ix) return;
+	int total = library_index_count(ix);
+	rw_lib_ctx_t ctx = { sum, artist_path_out, artist_path_sz };
+	for (int off = 0; off < total; off += 64) {
+		library_index_window(ix, off, 64, rw_lib_match_cb, &ctx);
+	}
+	library_index_close(ix);
+}
+
 static void build_rewind_screen(uint16_t cycle_idx);
 
 static void cycle_nav_cb(lv_event_t *e) {
@@ -146,6 +238,8 @@ static void build_rewind_screen(uint16_t cycle_idx) {
 		return;
 	}
 	rewind_aggregate(g_viewing_cycle, g_sum);
+	char top_artist_path[512] = {0};
+	resolve_rewind_from_library(g_sum, top_artist_path, sizeof(top_artist_path));
 
 	g_screen = lv_obj_create(NULL);
 	lv_obj_set_style_bg_color(g_screen, RW_BG, 0);
@@ -253,7 +347,7 @@ static void build_rewind_screen(uint16_t cycle_idx) {
 	lv_obj_set_style_radius(cov_box, 2, 0);
 	lv_obj_set_style_pad_all(cov_box, 0, 0);
 	lv_obj_set_scrollable(cov_box, false);
-	if (g_sum->top_songs[0].path[0] && cover_thumb_load(g_sum->top_songs[0].path, false, 156, &g_top_cover)) {
+	if (rw_load_cover_any(g_sum->top_songs[0].path, 156, &g_top_cover)) {
 		g_top_cover_valid = true;
 		lv_obj_t *im = lv_image_create(cov_box);
 		lv_image_set_src(im, &g_top_cover.dsc);
@@ -301,6 +395,20 @@ static void build_rewind_screen(uint16_t cycle_idx) {
 	lv_obj_t *t3 = add_page_tile(g_tv, tv_w, tv_h);
 	lv_obj_t *c3 = make_card_shell(t3, "04 // MOST SYNCED FIXERS");
 	uint32_t tot_art = g_sum->total_sec ? g_sum->total_sec : 1U;
+	if (top_artist_path[0] && rw_load_cover_any(top_artist_path, 48, &g_top_artist_cover)) {
+		g_top_artist_cover_valid = true;
+		lv_obj_t *ab = lv_obj_create(c3);
+		lv_obj_set_size(ab, 52, 52);
+		lv_obj_set_style_bg_color(ab, lv_color_hex(0x111C28), 0);
+		lv_obj_set_style_border_width(ab, 1, 0);
+		lv_obj_set_style_border_color(ab, RW_CYAN, 0);
+		lv_obj_set_style_radius(ab, 2, 0);
+		lv_obj_set_style_pad_all(ab, 0, 0);
+		lv_obj_set_scrollable(ab, false);
+		lv_obj_t *aim = lv_image_create(ab);
+		lv_image_set_src(aim, &g_top_artist_cover.dsc);
+		lv_obj_center(aim);
+	}
 	for (int i = 0; i < 5; i++) {
 		if (!g_sum->top_artists[i].hash) continue;
 		unsigned pct = (unsigned)((g_sum->top_artists[i].total_sec * 100U) / tot_art);
@@ -390,6 +498,7 @@ static void build_rewind_screen(uint16_t cycle_idx) {
 void rewind_page_init(gui_config_t *cfg) {
 	g_cfg = cfg;
 }
+
 
 void rewind_page_open(uint16_t cycle_index) {
 	if (!g_cfg) {
