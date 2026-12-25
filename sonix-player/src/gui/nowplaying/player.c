@@ -105,6 +105,8 @@ static lv_obj_t *loadout_btn_obj;
 static lv_obj_t *loadout_btn_label;
 static lv_obj_t *ab_btn_obj;
 static lv_obj_t *ab_btn_label;
+static lv_obj_t *alt_hud_scrim;
+static lv_obj_t *alt_back_pill;
 static double ab_pos_a = -1.0;
 static double ab_pos_b = -1.0;
 static bool ab_active = false;
@@ -843,6 +845,7 @@ static sleeptimer_kind_t sleeptimer_kind_playing(void) {
 }
 
 static void apply_playback_status(audio_status_t status) {
+	if ((layout_wave_now || layout_studio_now) && wave_canvas) { wave_drawn = -1; }
 	bool playing = (status == AUDIO_STATUS_PLAYING);
 
 	// The glyph is the accent colour, always: play and pause are the same
@@ -1080,7 +1083,7 @@ static void cover_show(bool have_cover) {
 	if (!cover_img) {
 		return;
 	}
-	bool studio = layout_studio_now;
+	bool studio = layout_studio_now && !hud_fixed_layout;
 	if (have_cover && !studio) {
 		lv_obj_set_hidden(cover_img, false);
 	} else {
@@ -1401,7 +1404,7 @@ static void slider_over_waveform(bool over) {
 
 	if (over && wave_box) {
 		lv_obj_set_parent(progress_slider, wave_box);
-		lv_obj_set_size(progress_slider, lv_pct(100), WAVE_HEIGHT);
+		lv_obj_set_size(progress_slider, lv_pct(100), hud_fixed_layout ? 52 : WAVE_HEIGHT);
 		lv_obj_align(progress_slider, LV_ALIGN_CENTER, 0, 0);
 		lv_obj_set_style_bg_opa(progress_slider, LV_OPA_TRANSP, LV_PART_MAIN);
 		lv_obj_set_style_bg_opa(progress_slider, LV_OPA_TRANSP, LV_PART_INDICATOR);
@@ -1860,7 +1863,7 @@ static bool lyrics_look_on;
 static void lyrics_look(bool on) {
 	if (hud_fixed_layout) {
 		if (on) {
-			lv_obj_set_style_bg_image_src(player_screen, &background_bg, 0);
+			lv_obj_set_style_bg_image_src(player_screen, (layout_studio_now || layout_alt_now) ? &nowplaying_bg : &background_bg, 0);
 			lv_obj_set_hidden(cover_panel, true);
 			lv_obj_set_hidden(player_menu, true);
 			lv_obj_set_hidden(studio_bg, true);
@@ -2895,11 +2898,12 @@ static void studio_refresh_cover(void) {
 	}
 
 	if (studio_bg) {
-		lv_image_set_src(studio_bg, current_backdrop.pixels ? &current_backdrop.dsc : NULL);
-		if (current_backdrop.pixels) {
-			lv_obj_set_hidden(studio_bg, false);
-		} else {
+		if (hud_fixed_layout) {
+			lv_image_set_src(studio_bg, NULL);
 			lv_obj_set_hidden(studio_bg, true);
+		} else {
+			lv_image_set_src(studio_bg, current_backdrop.pixels ? &current_backdrop.dsc : NULL);
+			lv_obj_set_hidden(studio_bg, !current_backdrop.pixels);
 		}
 	}
 }
@@ -3122,15 +3126,163 @@ static void apply_layout(void) {
 		if (fav_btn_obj) {
 			lv_obj_set_hidden(fav_btn_obj, true);
 		}
-		if (song_text_obj) {
-			lv_obj_set_hidden(song_text_obj, false);
+		/* Always keep nowplaying_bg.png frame visible; never swap to blurred art backdrop */
+		if (player_screen) {
+			lv_obj_set_style_bg_image_src(player_screen, &nowplaying_bg, 0);
+			lv_obj_set_style_bg_image_opa(player_screen, LV_OPA_COVER, 0);
+			lv_obj_set_style_bg_opa(player_screen, LV_OPA_COVER, 0);
+			lv_obj_invalidate(player_screen);
 		}
-		if (format_label) {
-			lv_obj_set_hidden(format_label, false);
+		if (player_menu) {
+			lv_obj_set_style_bg_image_src(player_menu, NULL, 0);
+			lv_obj_set_style_bg_opa(player_menu, LV_OPA_TRANSP, 0);
 		}
-		slider_over_waveform(false);
-		if (wave_box) {
-			lv_obj_set_hidden(wave_box, true);
+		if (studio_bg) {
+			lv_image_set_src(studio_bg, NULL);
+			lv_obj_set_hidden(studio_bg, true);
+		}
+		/* Lazy-create Option A scrim & back pill once (0 B overhead until Alternative used) */
+		if (layout_studio_now && cover_panel && !alt_hud_scrim) {
+			alt_hud_scrim = lv_obj_create(cover_panel);
+			lv_obj_remove_style_all(alt_hud_scrim);
+			lv_obj_set_pos(alt_hud_scrim, 0, 360);
+			lv_obj_set_size(alt_hud_scrim, 392, 60);
+			lv_obj_set_style_bg_color(alt_hud_scrim, lv_color_hex(0x0A0E14), 0);
+			lv_obj_set_style_bg_opa(alt_hud_scrim, LV_OPA_70, 0);
+			lv_obj_set_style_pad_hor(alt_hud_scrim, 12, 0);
+			lv_obj_set_style_pad_ver(alt_hud_scrim, 6, 0);
+			lv_obj_set_flex_flow(alt_hud_scrim, LV_FLEX_FLOW_COLUMN);
+			lv_obj_set_flex_align(alt_hud_scrim, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+			lv_obj_set_scrollable(alt_hud_scrim, false);
+			lv_obj_set_clickable(alt_hud_scrim, false);
+			lv_obj_set_event_bubble(alt_hud_scrim, true);
+		}
+		if (layout_studio_now && player_screen && !alt_back_pill) {
+			int bcy = back_btn_centre_y();
+			alt_back_pill = lv_obj_create(player_screen);
+			lv_obj_remove_style_all(alt_back_pill);
+			lv_obj_set_pos(alt_back_pill, 16, bcy - 18);
+			lv_obj_set_size(alt_back_pill, 36, 36);
+			lv_obj_set_style_radius(alt_back_pill, LV_RADIUS_CIRCLE, 0);
+			lv_obj_set_style_bg_color(alt_back_pill, lv_color_hex(0x0A0E14), 0);
+			lv_obj_set_style_bg_opa(alt_back_pill, LV_OPA_70, 0);
+			lv_obj_set_clickable(alt_back_pill, false);
+		}
+
+		if (layout_studio_now) {
+			/* ALTERNATIVE (enum 2): Option A — frameless 392x420 cover, scrim title/artist, waveform, no A-B */
+			if (ab_btn_obj) {
+				lv_obj_set_hidden(ab_btn_obj, false);
+				lv_obj_move_foreground(ab_btn_obj);
+			}
+			if (format_label) {
+				lv_obj_set_hidden(format_label, false);
+			}
+			if (cover_panel) {
+				lv_obj_set_pos(cover_panel, 44, 68);
+				lv_obj_set_size(cover_panel, 392, 420);
+				lv_obj_set_style_border_width(cover_panel, 0, 0);
+				lv_obj_set_style_border_side(cover_panel, LV_BORDER_SIDE_NONE, 0);
+				lv_obj_set_style_outline_width(cover_panel, 0, 0);
+				lv_obj_set_style_bg_color(cover_panel, lv_color_hex(0x0A0E14), 0);
+				lv_obj_set_style_bg_opa(cover_panel, LV_OPA_COVER, 0);
+				lv_obj_set_style_clip_corner(cover_panel, true, 0);
+				lv_obj_set_hidden(cover_panel, false);
+			}
+			if (cover_img) {
+				lv_obj_set_size(cover_img, 392, 420);
+				lv_image_set_inner_align(cover_img, LV_IMAGE_ALIGN_COVER);
+				lv_obj_center(cover_img);
+				if (current_cover.pixels) {
+					lv_obj_set_hidden(cover_img, false);
+				}
+				lv_obj_move_foreground(cover_img);
+			}
+			if (alt_hud_scrim) {
+				lv_obj_set_pos(alt_hud_scrim, 0, 360);
+				lv_obj_set_size(alt_hud_scrim, 392, 60);
+				if (song_title_label) {
+					lv_obj_set_parent(song_title_label, alt_hud_scrim);
+					lv_obj_set_width(song_title_label, 368);
+					lv_label_set_long_mode(song_title_label, LV_LABEL_LONG_SCROLL_CIRCULAR);
+					lv_obj_set_style_text_color(song_title_label, HUD_ACID_YELLOW, 0);
+				}
+				if (song_artist_label) {
+					lv_obj_set_parent(song_artist_label, alt_hud_scrim);
+					lv_obj_set_width(song_artist_label, 368);
+					lv_obj_set_style_text_color(song_artist_label, HUD_CYAN, 0);
+				}
+				lv_obj_set_hidden(alt_hud_scrim, false);
+				lv_obj_move_foreground(alt_hud_scrim);
+			}
+			if (song_text_obj) {
+				lv_obj_set_hidden(song_text_obj, true);
+			}
+			if (alt_back_pill) {
+				lv_obj_set_hidden(alt_back_pill, true);
+			}
+			if (wave_box) {
+				lv_obj_set_pos(wave_box, 76, 92);
+				lv_obj_set_size(wave_box, 328, 52);
+				lv_obj_set_hidden(wave_box, false);
+				lv_obj_move_foreground(wave_box);
+				if (wave_canvas) {
+					lv_obj_align(wave_canvas, LV_ALIGN_CENTER, 0, 0);
+					wave_drawn = -1;
+				}
+				slider_over_waveform(true);
+			}
+		} else {
+			/* STANDARD (0) & WAVEFORM (1): framed 248x248 cover, normal title/artist, visible A-B */
+			if (alt_hud_scrim) {
+				lv_obj_set_hidden(alt_hud_scrim, true);
+			}
+			if (alt_back_pill) {
+				lv_obj_set_hidden(alt_back_pill, true);
+			}
+			if (song_text_obj) {
+				if (song_title_label) {
+					lv_obj_set_parent(song_title_label, song_text_obj);
+					lv_obj_set_width(song_title_label, LV_SIZE_CONTENT);
+					lv_obj_set_style_max_width(song_title_label, 344, 0);
+				}
+				if (song_artist_label) {
+					lv_obj_set_parent(song_artist_label, song_text_obj);
+					lv_obj_set_width(song_artist_label, LV_SIZE_CONTENT);
+					lv_obj_set_style_max_width(song_artist_label, 344, 0);
+				}
+				lv_obj_set_hidden(song_text_obj, false);
+			}
+			if (format_label) {
+				lv_obj_set_hidden(format_label, false);
+			}
+			if (ab_btn_obj) {
+				lv_obj_set_hidden(ab_btn_obj, false);
+			}
+			if (cover_panel) {
+				lv_obj_set_pos(cover_panel, 116, 136);
+				lv_obj_set_size(cover_panel, 248, 248);
+				lv_obj_set_style_border_width(cover_panel, 0, 0);
+				lv_obj_set_style_clip_corner(cover_panel, true, 0);
+				lv_obj_set_hidden(cover_panel, false);
+			}
+			if (cover_img) {
+				lv_obj_set_size(cover_img, 248, 248);
+				lv_image_set_inner_align(cover_img, LV_IMAGE_ALIGN_CONTAIN);
+				lv_obj_center(cover_img);
+			}
+			if (layout_wave_now && wave_box) {
+				lv_obj_set_pos(wave_box, 76, 92);
+				lv_obj_set_size(wave_box, 328, 52);
+				lv_obj_set_hidden(wave_box, false);
+				lv_obj_move_foreground(wave_box);
+				slider_over_waveform(true);
+			} else {
+				slider_over_waveform(false);
+				if (wave_box) {
+					lv_obj_set_hidden(wave_box, true);
+				}
+			}
 		}
 		lyrics_layout();
 		return;
@@ -3170,6 +3322,13 @@ static void apply_layout(void) {
 		if (format_label) {
 			lv_obj_set_hidden(format_label, true); // the sleeve is not the place for a bitrate
 		}
+		if (ab_btn_obj) {
+			ab_loop_clear();
+			lv_obj_set_hidden(ab_btn_obj, true);
+		}
+		if (cover_img) {
+			lv_image_set_inner_align(cover_img, LV_IMAGE_ALIGN_COVER);
+		}
 		if (song_side_obj) {
 			lv_obj_set_hidden(song_side_obj, true);
 		}
@@ -3207,6 +3366,12 @@ static void apply_layout(void) {
 		}
 		if (format_label) {
 			lv_obj_set_hidden(format_label, false);
+		}
+		if (ab_btn_obj) {
+			lv_obj_set_hidden(ab_btn_obj, false);
+		}
+		if (cover_img) {
+			lv_image_set_inner_align(cover_img, layout_alt_now ? LV_IMAGE_ALIGN_COVER : LV_IMAGE_ALIGN_CONTAIN);
 		}
 		if (song_side_obj) {
 			lv_obj_set_hidden(song_side_obj, false);
@@ -3363,8 +3528,11 @@ static void wave_paint(int played_px) {
 	uint8_t *alpha = wave_buf + (size_t)w * h * 2;
 	memset(alpha, 0, (size_t)w * h);
 
-	lv_color_t tint = alt_mark();
-	uint16_t packed = (uint16_t)(((tint.red & 0xF8) << 8) | ((tint.green & 0xFC) << 3) | (tint.blue >> 3));
+	bool is_paused = (!progress_running && current_total_length > 0);
+	lv_color_t played_c = is_paused ? HUD_ACID_YELLOW : HUD_CYAN;
+	lv_color_t unplayed_c = lv_color_hex(0x263B4D);
+	uint16_t packed_played = (uint16_t)(((played_c.red & 0xF8) << 8) | ((played_c.green & 0xFC) << 3) | (played_c.blue >> 3));
+	uint16_t packed_todo = (uint16_t)(((unplayed_c.red & 0xF8) << 8) | ((unplayed_c.green & 0xFC) << 3) | (unplayed_c.blue >> 3));
 
 	int bar_w, left;
 	wave_geometry(&bar_w, &left);
@@ -3396,7 +3564,9 @@ static void wave_paint(int played_px) {
 			}
 			// Decided per column of pixels rather than per bar, which is what
 			// lets the playhead stand in the middle of a bar.
-			uint8_t opa = x < played_px ? WAVE_PAST_OPA : WAVE_TODO_OPA;
+			bool is_past = x < played_px;
+			uint16_t col = is_past ? packed_played : packed_todo;
+			uint8_t opa = LV_OPA_COVER;
 			// Doubled coordinates, so that an even-width bar can have its
 			// centre between two pixels without any rounding.
 			int d2 = 2 * dx - (solid - 1);
@@ -3407,7 +3577,7 @@ static void wave_paint(int played_px) {
 					continue;
 				}
 				size_t at = (size_t)y * w + x;
-				colour[at] = packed;
+				colour[at] = col;
 				alpha[at] = opa;
 			}
 		}
@@ -3422,7 +3592,7 @@ static void wave_paint(int played_px) {
 // repainting is eighty kilobytes of buffer and an invalidate, and on a track of
 // any length the answer changes about twice a second.
 static void wave_preview(double seconds) {
-	if (!layout_wave_now || !wave_canvas || view_length <= 0.1) {
+	if (!(layout_wave_now || layout_studio_now) || !wave_canvas || view_length <= 0.1) {
 		return;
 	}
 	int px = wave_played_px(seconds);
@@ -3437,7 +3607,7 @@ static void wave_preview(double seconds) {
 // playhead has moved. Called from the progress poll, so it runs twice a second
 // while something is playing and once every two seconds otherwise.
 static void wave_refresh(const char *path, double position) {
-	if (!layout_wave_now || !wave_canvas) {
+	if (!(layout_wave_now || layout_studio_now) || !wave_canvas) {
 		return;
 	}
 
@@ -3467,8 +3637,8 @@ static void wave_refresh(const char *path, double position) {
 // The size the sleeve is asked for in the arrangement in force (see
 // reload_cover()).
 static void cover_request_size(int *w, int *h) {
-	*w = layout_studio_now ? studio_cover_geometry(NULL) : cover_box_w;
-	*h = layout_studio_now ? *w : cover_box_h;
+	*w = (hud_fixed_layout && layout_studio_now) ? 392 : (layout_studio_now ? studio_cover_geometry(NULL) : cover_box_w);
+	*h = (hud_fixed_layout && layout_studio_now) ? 420 : (layout_studio_now ? *w : cover_box_h);
 }
 
 // The next track's cover, made and kept in the cache while this one plays, so
@@ -3649,7 +3819,9 @@ static void apply_cover_result(void) {
 		current_cover.dsc.data = current_cover.pixels; // struct moved, buffer didn't
 
 		lv_image_set_src(cover_img, &current_cover.dsc);
-		lv_obj_set_size(cover_img, cover_box_w, cover_box_h);
+		int cw = (hud_fixed_layout && layout_studio_now) ? 392 : (hud_fixed_layout ? 248 : cover_box_w);
+		int ch = (hud_fixed_layout && layout_studio_now) ? 420 : (hud_fixed_layout ? 248 : cover_box_h);
+		lv_obj_set_size(cover_img, cw, ch);
 		lv_image_set_inner_align(cover_img, LV_IMAGE_ALIGN_CONTAIN);
 		lv_obj_center(cover_img);
 
@@ -3776,6 +3948,9 @@ static void update_loadout_pill(void);
 static void refresh_now_playing(void) {
 	update_loadout_pill();
 	ab_loop_clear();
+	if (ab_btn_obj) {
+		lv_obj_set_hidden(ab_btn_obj, false);
+	}
 	miniplayer_sync();
 	double rpos = -1.0;
 	if (device_state_take_resume_toast(&rpos)) {
@@ -5876,7 +6051,7 @@ void player_init(gui_config_t *cfg) {
 	lv_obj_set_hidden(wave_box, true);
 
 	{
-		wave_w = (int)cfg->screen_width - 2 * cfg->padding;
+		wave_w = hud_fixed_layout ? 328 : ((int)cfg->screen_width - 2 * cfg->padding);
 		if (wave_w < WAVEFORM_BARS) {
 			wave_w = WAVEFORM_BARS;
 		}
@@ -6437,12 +6612,10 @@ void player_init(gui_config_t *cfg) {
 	// Whichever arrangement was left selected, now that every widget it moves
 	// exists.
 	int saved = (int)config_get_int("screen", "player_layout_alt", 0);
-	layout_choice = (saved == (int)PLAYER_LAYOUT_ALTERNATIVE)	? PLAYER_LAYOUT_ALTERNATIVE
-					: (saved == (int)PLAYER_LAYOUT_STUDIO)		? PLAYER_LAYOUT_STUDIO
-																: PLAYER_LAYOUT_STANDARD;
+	layout_choice = (saved == (int)PLAYER_LAYOUT_STUDIO) ? PLAYER_LAYOUT_STUDIO : PLAYER_LAYOUT_STANDARD;
 	cover_accent = config_get_bool("screen", "cover_accent", false);
-	layout_alt_now = false; // apply_layout() below puts the standard one up first
-	layout_studio_now = false;
+	layout_alt_now = false;
+	layout_studio_now = (layout_choice == PLAYER_LAYOUT_STUDIO);
 	apply_layout();
 
 	theme_register_refresh(player_refresh_theme);

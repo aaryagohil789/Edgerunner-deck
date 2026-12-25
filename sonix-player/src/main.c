@@ -1897,6 +1897,10 @@ int main(int argc, char **argv) {
 	}
 	struct stat config_st;
 	bool first_start = stat(config_file, &config_st) != 0;
+#else
+	if (!config_file) {
+		config_file = "/tmp/sonix_sim.ini";
+	}
 #endif
 	config_init(config_file);
 

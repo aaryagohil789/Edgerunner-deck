@@ -1629,6 +1629,9 @@ static void build_nowplaying_page(gui_config_t *cfg) {
 		settingsrow_pill(layout_pills, "musicsettings_layout_standard", PLAYER_LAYOUT_STANDARD, layout_pick_cb);
 	layout_alternative_pill =
 		settingsrow_pill(layout_pills, "musicsettings_layout_alternative", PLAYER_LAYOUT_ALTERNATIVE, layout_pick_cb);
+	if (layout_alternative_pill) {
+		lv_obj_set_hidden(layout_alternative_pill, true);
+	}
 	layout_studio_pill =
 		settingsrow_pill(layout_pills, "musicsettings_layout_studio", PLAYER_LAYOUT_STUDIO, layout_pick_cb);
 
