@@ -211,6 +211,114 @@ static void resolve_rewind_from_library(rewind_summary_t *sum, char *artist_path
 		library_index_window(ix, off, 64, rw_lib_match_cb, &ctx);
 	}
 	library_index_close(ix);
+
+	/* Rebuild top_artists[0..4] honestly in memory from per-track resolved
+	 * library.db artists (top_songs[]), preserving any already-known non-Unknown
+	 * artists from sum->top_artists[] without dumping legacy "Unknown Artist"
+	 * totals onto a single artist. */
+	{
+		typedef struct {
+			uint32_t hash;
+			uint32_t total_sec;
+			char artist[56];
+			char sample_path[256];
+		} rw_art_acc_t;
+		rw_art_acc_t acc[12];
+		int n_acc = 0;
+		memset(acc, 0, sizeof(acc));
+
+		/* 1. Accumulate per-track resolved artists & their actual total_sec */
+		for (int s = 0; s < 5; s++) {
+			const rewind_song_stat_t *sg = &sum->top_songs[s];
+			if (!sg->hash || sg->total_sec == 0) continue;
+			const char *an = (sg->artist[0] && strcmp(sg->artist, "Unknown Artist") != 0)
+			                     ? sg->artist
+			                     : "Unknown Artist";
+			int idx = -1;
+			for (int k = 0; k < n_acc; k++) {
+				if (strcasecmp(acc[k].artist, an) == 0) {
+					idx = k;
+					break;
+				}
+			}
+			if (idx < 0 && n_acc < 12) {
+				idx = n_acc++;
+				snprintf(acc[idx].artist, sizeof(acc[idx].artist), "%s", an);
+				acc[idx].hash = rw_fnv1a32(an, true);
+			}
+			if (idx >= 0) {
+				acc[idx].total_sec += sg->total_sec;
+				if (!acc[idx].sample_path[0] && sg->path[0]) {
+					snprintf(acc[idx].sample_path, sizeof(acc[idx].sample_path), "%s", sg->path);
+				}
+			}
+		}
+
+		/* 2. Carry forward already-known non-Unknown artists from sum->top_artists[]
+		 *    (taking max total_sec so we neither double-count nor drop them). */
+		for (int k = 0; k < 5; k++) {
+			const rewind_artist_stat_t *a = &sum->top_artists[k];
+			if (!a->hash || !a->artist[0] || strcmp(a->artist, "Unknown Artist") == 0) {
+				continue;
+			}
+			int idx = -1;
+			for (int j = 0; j < n_acc; j++) {
+				if (strcasecmp(acc[j].artist, a->artist) == 0) {
+					idx = j;
+					break;
+				}
+			}
+			if (idx >= 0) {
+				if (a->total_sec > acc[idx].total_sec) {
+					acc[idx].total_sec = a->total_sec;
+				}
+			} else if (n_acc < 12) {
+				idx = n_acc++;
+				snprintf(acc[idx].artist, sizeof(acc[idx].artist), "%s", a->artist);
+				acc[idx].hash = a->hash;
+				acc[idx].total_sec = a->total_sec;
+			}
+		}
+
+		/* 3. Sort descending by total_sec (real artists preferred over Unknown on ties) */
+		for (int i = 0; i < n_acc - 1; i++) {
+			for (int j = i + 1; j < n_acc; j++) {
+				bool i_unk = (strcmp(acc[i].artist, "Unknown Artist") == 0);
+				bool j_unk = (strcmp(acc[j].artist, "Unknown Artist") == 0);
+				if (acc[j].total_sec > acc[i].total_sec ||
+				    (acc[j].total_sec == acc[i].total_sec && i_unk && !j_unk)) {
+					rw_art_acc_t tmp = acc[i];
+					acc[i] = acc[j];
+					acc[j] = tmp;
+				}
+			}
+		}
+
+		/* 4. Write top 5 back in memory only */
+		for (int i = 0; i < 5; i++) {
+			if (i < n_acc) {
+				sum->top_artists[i].hash = acc[i].hash;
+				sum->top_artists[i].total_sec = acc[i].total_sec;
+				snprintf(sum->top_artists[i].artist, sizeof(sum->top_artists[i].artist), "%s", acc[i].artist);
+			} else {
+				memset(&sum->top_artists[i], 0, sizeof(sum->top_artists[i]));
+			}
+		}
+		if (artist_path_out && artist_path_sz && n_acc > 0 && acc[0].sample_path[0]) {
+			snprintf(artist_path_out, artist_path_sz, "%s", acc[0].sample_path);
+		}
+	}
+
+	/* Ensure #1 resolved artist has a sample track path for 48x48 cover art */
+	if (artist_path_out && artist_path_sz && !artist_path_out[0] && sum->top_artists[0].hash) {
+		for (int s = 0; s < 5; s++) {
+			if (sum->top_songs[s].path[0] && sum->top_songs[s].artist[0] &&
+			    strcasecmp(sum->top_songs[s].artist, sum->top_artists[0].artist) == 0) {
+				snprintf(artist_path_out, artist_path_sz, "%s", sum->top_songs[s].path);
+				break;
+			}
+		}
+	}
 }
 
 static void build_rewind_screen(uint16_t cycle_idx);
