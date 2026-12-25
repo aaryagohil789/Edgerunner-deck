@@ -1136,13 +1136,18 @@ static void row_update_duration(row_t *row, const char *path) {
 		return;
 	}
 	long seconds = library_track_duration(path);
+	const char *codec = track_codec_tag(path);
 	if (seconds <= 0) {
-		lv_obj_set_hidden(row->duration, true);
+		if (codec) {
+			lv_label_set_text(row->duration, codec);
+			lv_obj_set_hidden(row->duration, false);
+		} else {
+			lv_obj_set_hidden(row->duration, true);
+		}
 		return;
 	}
 	char dur[16];
 	formatDoubleSeconds((double)seconds, dur, sizeof(dur));
-	const char *codec = track_codec_tag(path);
 	if (codec) {
 		char buf[40];
 		snprintf(buf, sizeof(buf), "%s %s", dur, codec);

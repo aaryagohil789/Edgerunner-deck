@@ -101,6 +101,7 @@ struct mp4_file {
 	int track_count;
 	int audio; // index into tracks, -1 when none
 	uint32_t movie_timescale; // mvhd
+	uint64_t mehd_duration;   // mvex/mehd fragment_duration
 	char itunsmpb[160];		  // ----:iTunSMPB, whole
 	char itunnorm[160];		  // ----:iTunNORM, whole
 
@@ -1092,6 +1093,7 @@ static void parse_boxes(mp4_file_t *m, uint64_t start, uint64_t end, track_t *cu
 			parse_moof(m, box.content, box.content + box.body_size, pos);
 			break;
 		case FOURCC('m', 'o', 'o', 'v'):
+		case FOURCC('m', 'v', 'e', 'x'):
 		case FOURCC('m', 'd', 'i', 'a'):
 		case FOURCC('m', 'i', 'n', 'f'):
 		case FOURCC('s', 't', 'b', 'l'):
@@ -1109,6 +1111,19 @@ static void parse_boxes(mp4_file_t *m, uint64_t start, uint64_t end, track_t *cu
 			}
 			break;
 
+		case FOURCC('m', 'e', 'h', 'd'):
+			if (box.body_size >= 8) {
+				uint8_t b[12];
+				size_t want = box.body_size >= 12 ? 12 : 8;
+				if (read_at(m, box.content, b, want)) {
+					if (b[0] == 1 && want >= 12) {
+						m->mehd_duration = be64(b + 4);
+					} else {
+						m->mehd_duration = be32(b + 4);
+					}
+				}
+			}
+			break;
 		case FOURCC('m', 'v', 'h', 'd'): {
 			unsigned char b[24];
 			if (read_at(m, box.content, b, 24)) {
@@ -1683,6 +1698,9 @@ double mp4_duration_seconds(const mp4_file_t *m) {
 	}
 	if (t->duration) {
 		return (double)t->duration / (double)t->timescale;
+	}
+	if (m->mehd_duration && m->movie_timescale > 0) {
+		return (double)m->mehd_duration / (double)m->movie_timescale;
 	}
 	if (t->is_fragmented) {
 		uint64_t ticks = 0;
