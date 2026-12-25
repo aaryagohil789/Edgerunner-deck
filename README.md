@@ -28,9 +28,9 @@ A custom **Cyberpunk / Edgerunner HUD** fork of **Sonix OS** for the **HiBy R1**
 | :---: | :---: |
 | ![Streaming Menu](screenshots/screenshot-20261224-014137.png) | ![Wireless Menu](screenshots/screenshot-20261224-014203.png) |
 
-| Settings Menu |
-| :---: |
-| ![Settings Menu](screenshots/screenshot-20261224-014206.png) |
+| Settings Menu | Alternate Now Playing Layout
+| :---: | :---:
+| ![Settings Menu](screenshots/screenshot-20261224-014206.png) | ![Alternate Now Playing Layout](screenshots/screenshot-20261225-205757.png)
 
 ---
 
