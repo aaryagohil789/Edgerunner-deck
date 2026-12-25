@@ -916,6 +916,9 @@ static track_t *find_track_by_id(mp4_file_t *m, uint32_t id) {
 }
 
 static bool append_frag_sample(track_t *t, uint64_t offset, uint32_t size, uint32_t duration) {
+	if (t->frag_sample_count >= 262144u) {
+		return false;
+	}
 	if (t->frag_sample_count == t->frag_sample_cap) {
 		uint32_t next_cap = t->frag_sample_cap ? t->frag_sample_cap * 2 : 1024;
 		void *grown = realloc(t->frag_samples, (size_t)next_cap * sizeof(*t->frag_samples));
@@ -993,6 +996,9 @@ static void parse_traf(mp4_file_t *m, uint64_t start, uint64_t end, uint64_t moo
 				if (pread(m->fd, thdr, 8, (off_t)body_start) == 8) {
 					uint32_t tr_flags = be32(thdr) & 0x00ffffffu;
 					uint32_t count = be32(thdr + 4);
+					if (count > 65536u) {
+						break;
+					}
 					uint64_t p = body_start + 8;
 					uint64_t cur_off = base_offset;
 					if (tr_flags & 0x000001u) {
@@ -1677,6 +1683,16 @@ double mp4_duration_seconds(const mp4_file_t *m) {
 	}
 	if (t->duration) {
 		return (double)t->duration / (double)t->timescale;
+	}
+	if (t->is_fragmented) {
+		uint64_t ticks = 0;
+		for (uint32_t i = 0; i < t->frag_sample_count; i++) {
+			uint32_t dur = t->frag_samples[i].duration ? t->frag_samples[i].duration : t->default_sample_duration;
+			ticks += dur;
+		}
+		if (ticks) {
+			return (double)ticks / (double)t->timescale;
+		}
 	}
 	uint64_t ticks = 0;
 	for (uint32_t i = 0; i < t->stts_count; i++) {

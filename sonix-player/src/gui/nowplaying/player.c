@@ -4891,6 +4891,10 @@ static void update_loadout_pill(void) {
 
 static void loadout_btn_event_cb(lv_event_t *e) {
 	(void)e;
+	if (audio_get_bit_perfect()) {
+		toast_plain("bit_perfect_holds_off");
+		return;
+	}
 	int next = (cyberware_get_loadout_idx() + 1) % CYBERWARE_LOADOUT_COUNT;
 	cyberware_apply_loadout(next);
 	update_loadout_pill();

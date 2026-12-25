@@ -1087,8 +1087,49 @@ static void row_update_quality(panel_t *p, row_t *row, const char *path) {
 	lv_obj_set_hidden(row->quality, false);
 }
 
-// The track's length beside the menu, as the scan stored it. Hidden when the
-// scan could not read it: no length is better than a wrong "0:00".
+// Short static codec/container label from the filename extension (0 B heap).
+static const char *track_codec_tag(const char *path) {
+	if (!path || !path[0]) {
+		return NULL;
+	}
+	const char *dot = strrchr(path, '.');
+	if (!dot || !dot[1]) {
+		return NULL;
+	}
+	const char *ext = dot + 1;
+	static const struct {
+		const char *ext;
+		const char *tag;
+	} map[] = {
+		{ "flac", "FLAC" },
+		{ "mp3", "MP3" },
+		{ "eac3", "EAC3" },
+		{ "ec3", "EAC3" },
+		{ "ac3", "AC3" },
+		{ "m4a", "M4A" },
+		{ "mp4", "MP4" },
+		{ "aac", "AAC" },
+		{ "opus", "OPUS" },
+		{ "ogg", "OGG" },
+		{ "wav", "WAV" },
+		{ "dsf", "DSF" },
+		{ "dff", "DFF" },
+		{ "wv", "WV" },
+		{ "ape", "APE" },
+		{ "aiff", "AIFF" },
+		{ "aif", "AIFF" },
+		{ "wma", "WMA" },
+	};
+	for (size_t i = 0; i < sizeof(map) / sizeof(map[0]); i++) {
+		if (strcasecmp(ext, map[i].ext) == 0) {
+			return map[i].tag;
+		}
+	}
+	return NULL;
+}
+
+// The track's length (and codec tag when known) beneath the title. Hidden when
+// the scan could not read it: no length is better than a wrong "0:00".
 static void row_update_duration(row_t *row, const char *path) {
 	if (!row->duration) {
 		return;
@@ -1098,9 +1139,16 @@ static void row_update_duration(row_t *row, const char *path) {
 		lv_obj_set_hidden(row->duration, true);
 		return;
 	}
-	char text[16];
-	formatDoubleSeconds((double)seconds, text, sizeof(text));
-	lv_label_set_text(row->duration, text);
+	char dur[16];
+	formatDoubleSeconds((double)seconds, dur, sizeof(dur));
+	const char *codec = track_codec_tag(path);
+	if (codec) {
+		char buf[40];
+		snprintf(buf, sizeof(buf), "%s | %s", dur, codec);
+		lv_label_set_text(row->duration, buf);
+	} else {
+		lv_label_set_text(row->duration, dur);
+	}
 	lv_obj_set_hidden(row->duration, false);
 }
 

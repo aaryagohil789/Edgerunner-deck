@@ -37,6 +37,7 @@
 #include "src/system/device/factoryreset.h"
 #include "src/system/core/config.h"
 #include "src/system/core/cyberware.h"
+#include "src/system/rewind.h"
 #include "src/system/core/lang.h"
 #include "src/system/device/led.h"
 #include "src/system/audio/eq.h"
@@ -2223,6 +2224,7 @@ int main(int argc, char **argv) {
 	sleeptimer_init();
 
 	cyberware_init();
+	rewind_init();
 	gui_init(&gui_cfg);
 
 	// Following what is played, for the play counts and the scrobblers. Its

@@ -11,6 +11,12 @@
 #include "src/system/audio/usbdac.h"
 #include "src/system/bluetooth/btreceiver.h"
 #include "src/system/achievements.h" /* achievements */
+#include "src/system/core/cyberware.h"
+#include "src/system/audio/eq.h"
+#include "src/system/audio/usbaudio.h"
+#include "src/system/bluetooth/bluetooth.h"
+#include "src/system/rewind.h"
+#include "src/gui/settings/rewind_page.h"
 #include "src/system/lastfm/lastfm.h"
 #include "src/system/library/library.h"
 #include "src/system/listenbrainz/listenbrainz.h"
@@ -172,6 +178,45 @@ static void tick_cb(lv_timer_t *timer) {
 	}
 
 	achievements_tick(file, playing && !skip, play.artist, play.title, play.album, dt); /* achievements */
+	{
+		static bool rw_was_playing;
+		static char rw_last_file[512];
+		static uint32_t rw_batt_tick;
+		if (++rw_batt_tick >= 15U) {
+			rw_batt_tick = 0;
+			device_state_t dst;
+			device_state_get(&dst);
+			int bp = atoi(dst.battery_percent);
+			if (dst.battery_percent[0]) {
+				rewind_on_battery_percent(bp);
+			}
+		}
+		bt_device_t btd;
+		uint8_t out_m = usbaudio_active() ? REWIND_OUT_USBDAC :
+		                (bluetooth_connected_device(&btd) ? REWIND_OUT_BT : REWIND_OUT_WIRED);
+		rewind_set_output_mode(out_m);
+		int lo = cyberware_get_loadout_idx();
+		uint8_t eq_m = (lo >= 0 && lo <= 3) ? (uint8_t)lo : (peq_get_enabled() ? REWIND_EQ_CUSTOM : REWIND_EQ_FLAT);
+		rewind_set_eq_preset(eq_m);
+		if (playing && file[0] && !skip) {
+			if (strcmp(rw_last_file, file) != 0) {
+				snprintf(rw_last_file, sizeof(rw_last_file), "%s", file);
+				rewind_on_track_start(file, play.title, play.artist, (uint32_t)(duration > 0 ? duration : 0));
+			} else if (!rw_was_playing) {
+				rewind_on_pause_resume(true);
+			}
+		} else if (rw_was_playing && rw_last_file[0]) {
+			rewind_on_pause_resume(false);
+		}
+		if (!file[0] && rw_last_file[0]) {
+			rewind_on_track_end(false);
+			rw_last_file[0] = '\0';
+		}
+		rw_was_playing = playing && file[0] && !skip;
+		if (!playing && rewind_check_rollover(true)) {
+			rewind_show_rollover_modal((uint16_t)(rewind_current_cycle() - 1));
+		}
+	}
 	bool live = play.file[0] != '\0';
 	bool counts = false;
 	if (live) {

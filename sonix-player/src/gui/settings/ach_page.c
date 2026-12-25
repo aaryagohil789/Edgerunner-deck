@@ -5,6 +5,7 @@
 #include "src/gui/fonts/fonts.h"
 #include "src/gui/shell/settingsrow.h"
 #include "src/system/achievements.h"
+#include "src/gui/settings/rewind_page.h"
 
 #define ACH_BG_DARK        lv_color_hex(0x0A0E14)
 #define ACH_CARD_BG        lv_color_hex(0x101620)
@@ -125,12 +126,18 @@ static void refresh_page(void) {
 	}
 }
 
+static void rewind_open_btn_cb(lv_event_t *e) {
+	(void)e;
+	rewind_page_open(0);
+}
+
 static void screen_loaded_cb(lv_event_t *e) {
 	(void)e;
 	refresh_page();
 }
 
 void ach_page_init(gui_config_t *cfg) {
+	rewind_page_init(cfg);
 	ach_page_screen = lv_obj_create(NULL);
 	lv_obj_t *container = settingsrow_page(ach_page_screen, cfg, "Street Cred & Badges");
 	lv_obj_set_style_bg_color(ach_page_screen, ACH_BG_DARK, 0);
@@ -209,6 +216,22 @@ void ach_page_init(gui_config_t *cfg) {
 	lv_obj_set_style_bg_color(g_progress_bar, ACH_NEON_CYAN, LV_PART_INDICATOR);
 	lv_obj_set_style_bg_opa(g_progress_bar, LV_OPA_COVER, LV_PART_INDICATOR);
 	lv_obj_set_style_radius(g_progress_bar, 1, LV_PART_INDICATOR);
+
+	lv_obj_t *rw_btn = lv_btn_create(g_cred_card);
+	lv_obj_set_width(rw_btn, lv_pct(100));
+	lv_obj_set_height(rw_btn, 38);
+	lv_obj_set_style_bg_color(rw_btn, ACH_NEON_CYAN, 0);
+	lv_obj_set_style_bg_opa(rw_btn, LV_OPA_10, 0);
+	lv_obj_set_style_border_width(rw_btn, 1, 0);
+	lv_obj_set_style_border_color(rw_btn, ACH_NEON_CYAN, 0);
+	lv_obj_set_style_radius(rw_btn, 2, 0);
+	lv_obj_set_style_shadow_width(rw_btn, 0, 0);
+	lv_obj_add_event_cb(rw_btn, rewind_open_btn_cb, LV_EVENT_CLICKED, NULL);
+	lv_obj_t *rw_lbl = lv_label_create(rw_btn);
+	lv_label_set_text(rw_lbl, "NETWATCH // 365-DAY REWIND");
+	lv_obj_set_style_text_font(rw_lbl, &font_ui_14, 0);
+	lv_obj_set_style_text_color(rw_lbl, ACH_NEON_CYAN, 0);
+	lv_obj_center(rw_lbl);
 
 	g_next_label = lv_label_create(g_cred_card);
 	lv_obj_set_width(g_next_label, lv_pct(100));

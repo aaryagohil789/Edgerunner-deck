@@ -1,5 +1,6 @@
 #include "cyberware.h"
 #include "src/system/audio/alsa-controls.h"
+#include "src/system/audio/audio.h"
 #include "src/system/audio/eq.h"
 
 #include <stdio.h>
@@ -225,6 +226,9 @@ int cyberware_get_loadout_idx(void) {
 }
 
 void cyberware_apply_loadout(int idx) {
+	if (audio_get_bit_perfect()) {
+		return;
+	}
 	if (idx < 0 || idx >= CYBERWARE_LOADOUT_COUNT) {
 		idx = 0;
 	}

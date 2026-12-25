@@ -3,6 +3,7 @@
 #include "src/system/audio/alsa-controls.h"
 #include "src/system/audio/audio.h"
 #include "src/system/achievements.h" /* achievements */
+#include "src/system/rewind.h"
 #include "src/system/audio/readahead.h"
 #include "src/system/audio/replaygain.h"
 #include "src/system/core/config.h"
@@ -1479,6 +1480,7 @@ bool device_state_next(char *out_path, size_t out_size) {
 		return false;
 
 	achievements_on_skip(); /* achievements */
+	rewind_on_track_end(true);
 	audio_trigger_beep(880, 20);
 	load_and_play(path);
 
@@ -1696,6 +1698,7 @@ void device_state_unload(void) {
 			cyberware_pos_save(current_metadata_file, cur, dur);
 		}
 	}
+	rewind_on_track_end(false);
 	audio_unload();
 	library_playback_state_clear();
 	playback_origin_clear();
