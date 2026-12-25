@@ -103,6 +103,80 @@ static lv_obj_t *shuffle_btn_obj;
 static lv_obj_t *shuffle_btn_icon;
 static lv_obj_t *loadout_btn_obj;
 static lv_obj_t *loadout_btn_label;
+static lv_obj_t *ab_btn_obj;
+static lv_obj_t *ab_btn_label;
+static double ab_pos_a = -1.0;
+static double ab_pos_b = -1.0;
+static bool ab_active = false;
+static uint64_t ab_track_hash = 0;
+
+static uint64_t ab_hash_path(const char *s) {
+	uint64_t h = 14695981039346656037ULL;
+	if (!s) return h;
+	while (*s) {
+		h ^= (uint8_t)(*s++);
+		h *= 1099511628211ULL;
+	}
+	return h;
+}
+
+static void ab_update_ui(void) {
+	if (!ab_btn_label) return;
+	if (ab_active) {
+		lv_label_set_text(ab_btn_label, "A-B");
+		lv_obj_set_style_text_color(ab_btn_label, HUD_CYAN, 0);
+		lv_obj_set_style_text_opa(ab_btn_label, LV_OPA_COVER, 0);
+	} else if (ab_pos_a >= 0.0) {
+		lv_label_set_text(ab_btn_label, "A-");
+		lv_obj_set_style_text_color(ab_btn_label, HUD_ACID_YELLOW, 0);
+		lv_obj_set_style_text_opa(ab_btn_label, LV_OPA_COVER, 0);
+	} else {
+		lv_label_set_text(ab_btn_label, "A-B");
+		lv_obj_set_style_text_color(ab_btn_label, HUD_CYAN, 0);
+		lv_obj_set_style_text_opa(ab_btn_label, LV_OPA_50, 0);
+	}
+}
+
+static void ab_loop_clear(void) {
+	ab_pos_a = -1.0;
+	ab_pos_b = -1.0;
+	ab_active = false;
+	ab_track_hash = 0;
+	ab_update_ui();
+}
+
+static void ab_btn_event_cb(lv_event_t *e) {
+	(void)e;
+	device_state_t st;
+	device_state_get(&st);
+	if (!st.current_file[0] || st.live || st.progress_total_secs < 1.0) {
+		ab_loop_clear();
+		toast_plain("A-B unavailable");
+		return;
+	}
+	uint64_t h = ab_hash_path(st.current_file);
+	if (ab_track_hash != h) {
+		ab_loop_clear();
+		ab_track_hash = h;
+	}
+	if (ab_pos_a < 0.0) {
+		ab_pos_a = st.progress_current_secs;
+		ab_pos_b = -1.0;
+		ab_active = false;
+		ab_update_ui();
+	} else if (!ab_active) {
+		if (st.progress_current_secs <= ab_pos_a + 0.5) {
+			ab_loop_clear();
+			toast_plain("A-B: B must be after A");
+			return;
+		}
+		ab_pos_b = st.progress_current_secs;
+		ab_active = true;
+		ab_update_ui();
+	} else {
+		ab_loop_clear();
+	}
+}
 static const bool hud_fixed_layout = true;
 
 static void hud_format_cyber_text(const char *src, char *dst, size_t dst_sz,
@@ -3701,6 +3775,7 @@ static void update_loadout_pill(void);
 
 static void refresh_now_playing(void) {
 	update_loadout_pill();
+	ab_loop_clear();
 	miniplayer_sync();
 	double rpos = -1.0;
 	if (device_state_take_resume_toast(&rpos)) {
@@ -4448,6 +4523,16 @@ static void update_progress(void) {
 	progress_running = state.status == AUDIO_STATUS_PLAYING && state.progress_total_secs > 0;
 	smooth_timer_sync();
 
+	if (ab_active) {
+		uint64_t h = ab_hash_path(state.current_file);
+		if (h != ab_track_hash || state.status == AUDIO_STATUS_STOPPED || state.live) {
+			ab_loop_clear();
+		} else if (state.progress_current_secs < ab_pos_a - 1.5 || state.progress_current_secs > ab_pos_b + 2.5) {
+			ab_loop_clear();
+		} else if (state.progress_current_secs >= ab_pos_b) {
+			device_state_seek(ab_pos_a);
+		}
+	}
 	set_progress_label(state.progress_current_secs, current_total_length);
 	wave_refresh(cover_shown_path, state.progress_current_secs);
 	if (state.status == AUDIO_STATUS_PLAYING && !state.live) {
@@ -4535,6 +4620,7 @@ static void play_hold_timer_cb(lv_timer_t *t) {
 }
 
 void player_stop_and_unload(bool show_toast) {
+	ab_loop_clear();
 	device_state_unload();
 	if (cover_release_cb) {
 		cover_release_cb();
@@ -5756,6 +5842,28 @@ void player_init(gui_config_t *cfg) {
 	lv_obj_set_style_text_letter_space(format_label, 1, 0);
 	scrolltext_apply(format_label);
 	lv_obj_set_style_text_align(format_label, LV_TEXT_ALIGN_CENTER, 0);
+
+	// Dedicated A-B Loop pill centered above codec bar (y=170..192, between timestamps and trapezoid)
+	lv_obj_t *ab_btn = lv_btn_create(player_menu);
+	ab_btn_obj = ab_btn;
+	lv_obj_set_size(ab_btn, 58, 22);
+	lv_obj_align(ab_btn, LV_ALIGN_TOP_MID, 0, 170);
+	lv_obj_set_style_radius(ab_btn, 0, 0);
+	lv_obj_set_style_bg_color(ab_btn, lv_color_hex(0x0A0E14), 0);
+	lv_obj_set_style_bg_opa(ab_btn, LV_OPA_80, 0);
+	lv_obj_set_style_border_color(ab_btn, HUD_CYAN, 0);
+	lv_obj_set_style_border_width(ab_btn, 1, 0);
+	lv_obj_set_style_border_opa(ab_btn, LV_OPA_50, 0);
+	lv_obj_set_style_bg_color(ab_btn, HUD_ACID_YELLOW, LV_STATE_PRESSED);
+	lv_obj_set_style_bg_opa(ab_btn, LV_OPA_20, LV_STATE_PRESSED);
+	lv_obj_set_style_shadow_width(ab_btn, 0, 0);
+	lv_obj_set_style_pad_all(ab_btn, 0, 0);
+	lv_obj_add_event_cb(ab_btn, ab_btn_event_cb, LV_EVENT_CLICKED, NULL);
+	lv_obj_set_ext_click_area(ab_btn, 6);
+	ab_btn_label = lv_label_create(ab_btn);
+	lv_obj_set_style_text_font(ab_btn_label, &font_ui_14, 0);
+	lv_obj_center(ab_btn_label);
+	ab_update_ui();
 
 	// The shape of the track, and the slider laid over it that still does the
 	// seeking. Two things in the same place rather than one: drawing a

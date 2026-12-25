@@ -1,3 +1,4 @@
+#include "src/system/core/cyberware.h"
 #include "medialist.h"
 
 #include <limits.h>
@@ -3576,6 +3577,79 @@ static void menu_playlist_action(void *user) {
 // And the queue on disk is refreshed here rather than left to the next track
 // change: the mirror only writes it when a track is loaded, so a track queued
 // and then a power-off would be a track the next boot has never heard of.
+static bool menu_ctx_key(const panel_t *p, char *out, size_t out_sz) {
+	if (!p || !out || out_sz < 8) {
+		return false;
+	}
+	if (p->filter == LIBRARY_FILTER_ALBUM && p->filter_value[0]) {
+		snprintf(out, out_sz, "album:%s", p->filter_value);
+		return true;
+	}
+	if (p->playlist[0]) {
+		snprintf(out, out_sz, "playlist:%s", p->playlist);
+		return true;
+	}
+	return false;
+}
+
+static void menu_bookmark_save_action(void *user) {
+	(void)user;
+	char key[280];
+	if (!menu_panel || !menu_ctx_key(menu_panel, key, sizeof(key)) || menu_index < 0) {
+		return;
+	}
+	device_state_t st;
+	device_state_get(&st);
+	uint32_t pos = 0;
+	if (st.current_file[0] && strcmp(st.current_file, menu_path) == 0 && st.progress_current_secs > 0) {
+		pos = (uint32_t)st.progress_current_secs;
+	}
+	cyberware_ctx_bookmark_save(key, (uint32_t)menu_index, pos);
+	toast_success("Bookmark saved");
+}
+
+static void menu_bookmark_resume_action(void *user) {
+	(void)user;
+	char key[280];
+	if (!menu_panel || !menu_ctx_key(menu_panel, key, sizeof(key))) {
+		return;
+	}
+	uint32_t bm_idx = 0, bm_pos = 0;
+	if (!cyberware_ctx_bookmark_load(key, &bm_idx, &bm_pos)) {
+		return;
+	}
+	if ((int)bm_idx >= menu_panel->count) {
+		bm_idx = 0;
+		bm_pos = 0;
+	}
+	const char *rname = NULL, *rpath = NULL;
+	if (row_at(menu_panel, (int)bm_idx, &rname, &rpath) && rpath && rpath[0]) {
+		device_state_play_file_at(rpath, (double)bm_pos);
+		player_refresh_now_playing();
+		char msg[48];
+		snprintf(msg, sizeof(msg), "Resumed #%u (%u:%02u)",
+		         (unsigned)(bm_idx + 1), (unsigned)(bm_pos / 60), (unsigned)(bm_pos % 60));
+		toast_plain(msg);
+	}
+}
+
+static void menu_play_next_action(void *user) {
+	(void)user;
+	if (!menu_path[0]) {
+		return;
+	}
+	device_state_t state;
+	device_state_get(&state);
+	if (!state.current_file[0] || state.status == AUDIO_STATUS_STOPPED) {
+		device_state_play_file(menu_path);
+		return;
+	}
+	if (playlist_play_next(menu_path)) {
+		device_state_queue_changed();
+		toast_success("Playing next");
+	}
+}
+
 static void menu_queue_action(void *user) {
 	(void)user;
 	if (!menu_path[0]) {
@@ -3670,7 +3744,7 @@ static void menu_btn_cb(lv_event_t *e) {
 		menu_album[0] = '\0';
 	}
 
-	popover_item_t items[6];
+	popover_item_t items[10];
 	int n = 0;
 	// The two "add to" lines stay next to each other: they are the same kind
 	// of thing, and reading past one to reach the other is friction with no
@@ -3679,6 +3753,7 @@ static void menu_btn_cb(lv_event_t *e) {
 	// it.
 	items[n++] = (popover_item_t){
 		library_fav_contains(menu_path) ? "remove_from_favourites" : "medialist_add_to_favourites", menu_fav_action, NULL};
+	items[n++] = (popover_item_t){"Play next", menu_play_next_action, NULL};
 	items[n++] = (popover_item_t){"add_to_queue", menu_queue_action, NULL};
 	// Inside a playlist the useful action is the opposite one: this list is
 	// where the track already is, so offering to file it somewhere else while
@@ -3696,6 +3771,16 @@ static void menu_btn_cb(lv_event_t *e) {
 	}
 
 	items[n++] = (popover_item_t){"details", menu_details_action, NULL};
+	{
+		char ctx_key[280];
+		if (menu_ctx_key(p, ctx_key, sizeof(ctx_key))) {
+			uint32_t bm_idx = 0, bm_pos = 0;
+			if (cyberware_ctx_bookmark_load(ctx_key, &bm_idx, &bm_pos)) {
+				items[n++] = (popover_item_t){"Resume bookmark", menu_bookmark_resume_action, NULL};
+			}
+			items[n++] = (popover_item_t){"Save bookmark", menu_bookmark_save_action, NULL};
+		}
+	}
 	items[n++] = (popover_item_t){"Delete track", menu_delete_file_action, NULL};
 	popover_show(button, items, n);
 }
@@ -5327,8 +5412,22 @@ void medialist_open_paths(const char *title, const char *const *paths, const cha
 	p->index_wanted = false;
 	index_rebuild(p, false, false);
 
-	lv_obj_scroll_to_y(p->list, 0, LV_ANIM_OFF);
-	p->saved_scroll = 0;
+	lv_obj_update_layout(p->list);
+	int view_height = lv_obj_get_height(p->list);
+	int target_scroll = 0;
+	int current = current_row(p);
+	if (current >= 0) {
+		target_scroll = row_y(p, current) - (view_height - ROW_HEIGHT) / 2;
+		if (target_scroll < 0) {
+			target_scroll = 0;
+		}
+	}
+	int max_scroll = body_height(p) - view_height;
+	if (target_scroll > max_scroll) {
+		target_scroll = max_scroll > 0 ? max_scroll : 0;
+	}
+	lv_obj_scroll_to_y(p->list, target_scroll, LV_ANIM_OFF);
+	p->saved_scroll = target_scroll;
 	window_update(p);
 
 	switch_screen(p->screen);

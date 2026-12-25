@@ -747,6 +747,70 @@ bool playlist_insert_next(const char *path) {
 	return true;
 }
 
+// True LIFO "Play next": always inserts strictly at `pos + 1`, leaving the
+// current track, `pos`, and the remaining queue/shuffle order untouched.
+bool playlist_play_next(const char *path) {
+	if (!path || !path[0]) {
+		return false;
+	}
+	if (entry_count == 0 || !order) {
+		return playlist_insert_next(path);
+	}
+	size_t target = pos + 1;
+	if (target < entry_count) {
+		// If the track is already upcoming in `order[]`, move it straight to
+		// `pos + 1` instead of duplicating it in the queue.
+		size_t scan_end = entry_count;
+		if (scan_end > target + 1024) {
+			scan_end = target + 1024;
+		}
+		for (size_t i = target; i < scan_end; i++) {
+			char cand[512];
+			if (playlist_path_at((int)i, cand, sizeof(cand)) && strcmp(cand, path) == 0) {
+				if (i > target) {
+					size_t saved = order[i];
+					for (size_t j = i; j > target; j--) {
+						order[j] = order[j - 1];
+					}
+					order[target] = saved;
+					if (chain_valid && chain_from == pos && chain_slot >= target && chain_slot < i) {
+						chain_slot++;
+					}
+					custom_queue = true;
+					revision++;
+				}
+				return true;
+			}
+		}
+	}
+	if (!push_path(path)) {
+		return false;
+	}
+	size_t entry = entry_count - 1;
+	size_t *grown = realloc(order, entry_count * sizeof(*order));
+	if (!grown) {
+		entry_count--;
+		free(paths[appended_count()]);
+		return false;
+	}
+	order = grown;
+	size_t slot = pos + 1;
+	if (slot > entry_count - 1) {
+		slot = entry_count - 1;
+	}
+	for (size_t i = entry_count - 1; i > slot; i--) {
+		order[i] = order[i - 1];
+	}
+	order[slot] = entry;
+	// Keep any existing "Add to queue" chain aligned right behind this track.
+	if (chain_valid && chain_from == pos && chain_slot >= slot) {
+		chain_slot++;
+	}
+	custom_queue = true;
+	revision++;
+	return true;
+}
+
 bool playlist_insert_at(const char *path, int slot) {
 	if (!path || !path[0]) {
 		return false;

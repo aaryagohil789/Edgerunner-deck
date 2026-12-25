@@ -209,6 +209,22 @@ void device_state_remember_flush(void) {
 	if (state.current_file[0] && state.progress_total_secs > CYBERWARE_POS_MIN_SECS) {
 		cyberware_pos_save(state.current_file, state.progress_current_secs, state.progress_total_secs);
 	}
+	{
+		const active_playback_origin_t *orig = playback_origin_get();
+		if (orig && state.current_file[0] &&
+		    (orig->origin_type == SRC_FOLDER || orig->origin_type == SRC_ALBUM)) {
+			char ctx_key[280];
+			if (orig->origin_type == SRC_FOLDER && orig->ref.path[0]) {
+				snprintf(ctx_key, sizeof(ctx_key), "folder:%s", orig->ref.path);
+				cyberware_ctx_bookmark_save(ctx_key, (uint32_t)orig->track_index,
+				                            state.progress_current_secs > 0 ? (uint32_t)state.progress_current_secs : 0u);
+			} else if (orig->origin_type == SRC_ALBUM && orig->ref.db_id != 0) {
+				snprintf(ctx_key, sizeof(ctx_key), "album:%u", (unsigned)orig->ref.db_id);
+				cyberware_ctx_bookmark_save(ctx_key, (uint32_t)orig->track_index,
+				                            state.progress_current_secs > 0 ? (uint32_t)state.progress_current_secs : 0u);
+			}
+		}
+	}
 	if (!remember_enabled()) {
 		return;
 	}

@@ -28,6 +28,18 @@ cyberware_cfg_t *cyberware_cfg(void);
 void cyberware_pos_save(const char *path, double pos_secs, double dur_secs);
 double cyberware_pos_load(const char *path, double dur_secs);
 void cyberware_pos_clear(const char *path);
+
+/* Fixed-size atomic per-folder / per-album bookmark (.pos sidecar). */
+typedef struct {
+	uint32_t magic;
+	uint32_t track_idx;
+	uint32_t pos_secs;
+	uint32_t reserved;
+} cyberware_ctx_bookmark_t;
+
+void cyberware_ctx_bookmark_save(const char *ctx_key, uint32_t track_idx, uint32_t pos_secs);
+bool cyberware_ctx_bookmark_load(const char *ctx_key, uint32_t *track_idx_out, uint32_t *pos_secs_out);
+void cyberware_ctx_bookmark_clear(const char *ctx_key);
 void cyberware_request_panic_toast(void);
 bool cyberware_take_panic_toast(void);
 

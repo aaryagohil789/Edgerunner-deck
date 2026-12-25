@@ -9,6 +9,8 @@
 #include <sys/stat.h>
 
 #include "src/system/device/system.h"
+#include "src/system/rewind.h"
+#include <unistd.h>
 
 static cyberware_cfg_t g_cfg;
 static bool g_loaded;
@@ -189,6 +191,73 @@ void cyberware_pos_clear(const char *path) {
 	(void)remove(fpath);
 }
 
+#define CYBERWARE_CTX_MAGIC 0x4357424Bu
+
+static void ctx_bookmark_path(const char *ctx_key, char *out, size_t out_sz) {
+	const char *root = sd_root_safe();
+	uint64_t h = fnv1a64(ctx_key);
+	snprintf(out, out_sz, "%s/stats/pos/ctx_%016llx.pos", root, (unsigned long long)h);
+}
+
+void cyberware_ctx_bookmark_save(const char *ctx_key, uint32_t track_idx, uint32_t pos_secs) {
+	if (!ctx_key || !ctx_key[0] || !rewind_is_power_safe()) {
+		return;
+	}
+	const char *root = sd_root_safe();
+	if (!ensure_stats_dir(root, true)) {
+		return;
+	}
+	char fpath[512];
+	char tmp[520];
+	ctx_bookmark_path(ctx_key, fpath, sizeof(fpath));
+	snprintf(tmp, sizeof(tmp), "%s.tmp", fpath);
+	FILE *f = fopen(tmp, "wb");
+	if (!f) {
+		return;
+	}
+	cyberware_ctx_bookmark_t bm = {
+		.magic = CYBERWARE_CTX_MAGIC,
+		.track_idx = track_idx,
+		.pos_secs = pos_secs,
+		.reserved = 0,
+	};
+	bool ok = fwrite(&bm, sizeof(bm), 1, f) == 1;
+	if (ok && fflush(f) == 0) {
+		(void)fsync(fileno(f));
+	} else {
+		ok = false;
+	}
+	fclose(f);
+	if (ok) {
+		(void)rename(tmp, fpath);
+	} else {
+		(void)remove(tmp);
+	}
+}
+
+bool cyberware_ctx_bookmark_load(const char *ctx_key, uint32_t *track_idx_out, uint32_t *pos_secs_out) {
+	if (track_idx_out) *track_idx_out = 0;
+	if (pos_secs_out) *pos_secs_out = 0;
+	if (!ctx_key || !ctx_key[0]) {
+		return false;
+	}
+	char fpath[512];
+	ctx_bookmark_path(ctx_key, fpath, sizeof(fpath));
+	FILE *f = fopen(fpath, "rb");
+	if (!f) {
+		return false;
+	}
+	cyberware_ctx_bookmark_t bm;
+	size_t n = fread(&bm, sizeof(bm), 1, f);
+	fclose(f);
+	if (n != 1 || bm.magic != CYBERWARE_CTX_MAGIC) {
+		return false;
+	}
+	if (track_idx_out) *track_idx_out = bm.track_idx;
+	if (pos_secs_out) *pos_secs_out = bm.pos_secs;
+	return true;
+}
+
 static volatile int g_panic_toast_pending = 0;
 
 void cyberware_request_panic_toast(void) {
@@ -283,4 +352,13 @@ int cyberware_get_safe_cap_enabled(void) { return cyberware_cfg()->safe_cap_enab
 void cyberware_set_safe_cap_enabled(int enabled) {
 	g_cfg.safe_cap_enabled = enabled ? 1 : 0;
 	cyberware_save();
+}
+
+void cyberware_ctx_bookmark_clear(const char *ctx_key) {
+	if (!ctx_key || !ctx_key[0] || !rewind_is_power_safe()) {
+		return;
+	}
+	char fpath[512];
+	ctx_bookmark_path(ctx_key, fpath, sizeof(fpath));
+	(void)remove(fpath);
 }

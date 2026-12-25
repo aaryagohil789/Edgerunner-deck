@@ -53,6 +53,7 @@ void playlist_load_paths_ordered(const char *const *list, int count, int start_i
 // the directory at any moment and that would quietly throw the addition away.
 // Returns false only when the track could not be stored (out of memory).
 bool playlist_insert_next(const char *path);
+bool playlist_play_next(const char *path);
 
 // "Add to queue" from the library, the search and the browser, where the
 // user's setting puts it (Music settings > Playback options, [player]
