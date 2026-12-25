@@ -3179,7 +3179,7 @@ static void apply_layout(void) {
 				lv_obj_set_hidden(format_label, false);
 			}
 			if (cover_panel) {
-				lv_obj_set_pos(cover_panel, 44, 68);
+				lv_obj_set_pos(cover_panel, 44, 52);
 				lv_obj_set_size(cover_panel, 392, 420);
 				lv_obj_set_style_border_width(cover_panel, 0, 0);
 				lv_obj_set_style_border_side(cover_panel, LV_BORDER_SIDE_NONE, 0);
@@ -5856,6 +5856,16 @@ static void cover_tap_minimize_cb(lv_event_t *e) {
 		cover_show(false);
 		cover_minimized_freed = true;
 		player_sheet_close(false);
+		{
+			const active_playback_origin_t *orig = playback_origin_get();
+			if (orig && orig->origin_type != SRC_NONE && orig->origin_type != SRC_FOLDER &&
+			    medialist_tracks_screen) {
+				if (lv_screen_active() != medialist_tracks_screen) {
+					switch_screen(medialist_tracks_screen);
+				}
+				medialist_scroll_to_current();
+			}
+		}
 		miniplayer_sync();
 	}
 }
@@ -6009,7 +6019,7 @@ void player_init(gui_config_t *cfg) {
 	format_label = lv_label_create(hud_details_row);
 	lv_label_set_text(format_label, "");
 	lv_obj_set_size(format_label, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
-	lv_obj_set_style_max_width(format_label, 244, 0);
+	lv_obj_set_style_max_width(format_label, 256, 0);
 	lv_obj_add_style(format_label, &theme_style_text_dim, 0);
 	lv_obj_set_style_text_font(format_label, &font_ui_14, 0);
 	lv_obj_set_style_text_color(format_label, HUD_CYAN, 0);
@@ -6021,8 +6031,8 @@ void player_init(gui_config_t *cfg) {
 	// Dedicated A-B Loop pill centered above codec bar (y=170..192, between timestamps and trapezoid)
 	lv_obj_t *ab_btn = lv_btn_create(player_menu);
 	ab_btn_obj = ab_btn;
-	lv_obj_set_size(ab_btn, 58, 22);
-	lv_obj_align(ab_btn, LV_ALIGN_TOP_MID, 0, 170);
+	lv_obj_set_size(ab_btn, 80, 26);
+	lv_obj_align(ab_btn, LV_ALIGN_TOP_MID, 0, 168);
 	lv_obj_set_style_radius(ab_btn, 0, 0);
 	lv_obj_set_style_bg_color(ab_btn, lv_color_hex(0x0A0E14), 0);
 	lv_obj_set_style_bg_opa(ab_btn, LV_OPA_80, 0);

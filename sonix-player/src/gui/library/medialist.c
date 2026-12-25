@@ -1145,7 +1145,7 @@ static void row_update_duration(row_t *row, const char *path) {
 	const char *codec = track_codec_tag(path);
 	if (codec) {
 		char buf[40];
-		snprintf(buf, sizeof(buf), "%s | %s", dur, codec);
+		snprintf(buf, sizeof(buf), "%s %s", dur, codec);
 		lv_label_set_text(row->duration, buf);
 	} else {
 		lv_label_set_text(row->duration, dur);
@@ -4982,16 +4982,31 @@ static void show_corner(lv_obj_t *btn, bool shown) {
 // the option is off, the list is not one of those five, or nothing in it is
 // playing.
 static int current_row(panel_t *p) {
-	if (!medialist_go_to_current() || !p->ix || reopening_resorted) {
+	if (!p || reopening_resorted) {
 		return -1;
 	}
 	np_cache_refresh();
 	if (!np_path[0]) {
 		return -1;
 	}
+	/* Path-backed lists (Playlists / custom lists): p->ix is NULL. */
+	if (p->from_paths) {
+		for (int i = 0; i < p->entries_count; i++) {
+			if (p->entries[i].path && strcmp(p->entries[i].path, np_path) == 0) {
+				return i;
+			}
+		}
+		return -1;
+	}
+	if (!p->ix) {
+		return -1;
+	}
 	switch (p->kind) {
 	case LIBRARY_LIST_TRACKS:
-		return p->filter == LIBRARY_FILTER_NONE ? library_index_find_path(p->ix, np_path) : -1;
+	case LIBRARY_LIST_FAVOURITES:
+	case LIBRARY_LIST_MOST_PLAYED:
+	case LIBRARY_LIST_PLAYLIST:
+		return library_index_find_path(p->ix, np_path);
 	case LIBRARY_LIST_ALBUMS:
 		if (p->filter != LIBRARY_FILTER_NONE) {
 			return -1;
@@ -5326,8 +5341,9 @@ void medialist_open(const char *title, library_list_t kind, library_filter_t fil
 			target_scroll = 0;
 		}
 	}
-	// The step back: where the list was left, playing track or not.
-	if (opening_step_back && step_back_scroll >= 0) {
+	// The step back: restore where the list was left only if the active track
+	// is not in this list; otherwise always jump to the playing track.
+	if (current < 0 && opening_step_back && step_back_scroll >= 0) {
 		target_scroll = step_back_scroll;
 	}
 	int max_scroll = body_height(p) - view_height;
@@ -5431,6 +5447,31 @@ void medialist_open_paths(const char *title, const char *const *paths, const cha
 	window_update(p);
 
 	switch_screen(p->screen);
+}
+
+
+void medialist_scroll_to_current(void) {
+	panel_t *p = &panel_tracks;
+	if (!p->list || p->count <= 0) {
+		return;
+	}
+	int current = current_row(p);
+	if (current < 0) {
+		return;
+	}
+	lv_obj_update_layout(p->list);
+	int view_height = lv_obj_get_height(p->list);
+	int target_scroll = row_y(p, current) - (view_height - ROW_HEIGHT) / 2;
+	if (target_scroll < 0) {
+		target_scroll = 0;
+	}
+	int max_scroll = body_height(p) - view_height;
+	if (target_scroll > max_scroll) {
+		target_scroll = max_scroll > 0 ? max_scroll : 0;
+	}
+	lv_obj_scroll_to_y(p->list, target_scroll, LV_ANIM_OFF);
+	p->saved_scroll = target_scroll;
+	window_update(p);
 }
 
 void medialist_playlist_renamed(const char *old_name, const char *new_name) {

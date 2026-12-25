@@ -774,7 +774,7 @@ void settings_init(gui_config_t *cfg) {
 	settingsrow_add(container, "Street Cred", NULL, switch_screen_cb, ach_page_screen); /* achievements */
 	cw_lock_page_build(cfg);
 	settingsrow_add(container, "Lock Profile", NULL, switch_screen_cb, cw_lock_screen);
-	settingsrow_add(container, "DATA SHARD DIAGNOSTIC", NULL, sd_diag_cb, NULL);
+	settingsrow_add(container, "SD Card Diagnostic", NULL, sd_diag_cb, NULL);
 	lv_obj_t *beeps_sw = NULL;
 	settingsrow_toggle(container, "Blind-Nav Beeps", &beeps_sw, cw_beeps_toggle_cb);
 	if (beeps_sw) {

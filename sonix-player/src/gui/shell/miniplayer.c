@@ -141,6 +141,7 @@ void miniplayer_init(gui_config_t *cfg) {
 	lv_obj_set_style_bg_color(accent_bar, lv_color_hex(0x00F0FF), 0);
 	lv_obj_set_style_bg_opa(accent_bar, LV_OPA_COVER, 0);
 	lv_obj_set_clickable(accent_bar, false);
+	lv_obj_set_hidden(accent_bar, true);
 
 	/* Compact 40x40 thumbnail placeholder + image (click passes straight to bar_obj) */
 	thumb_box = lv_obj_create(bar_obj);
