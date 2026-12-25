@@ -5904,6 +5904,7 @@ static void update_retagged(walk_t *w) {
 	typedef struct {
 		sqlite3_int64 rowid;
 		sqlite3_int64 mtime;
+		sqlite3_int64 duration;
 		char path[600];
 	} slice_row_t;
 	slice_row_t *slice = malloc(RETAG_SLICE * sizeof(*slice));
@@ -5918,7 +5919,7 @@ static void update_retagged(walk_t *w) {
 		int n = 0;
 		pthread_mutex_lock(&db_lock);
 		sqlite3_stmt *stmt = NULL;
-		if (db && sqlite3_prepare_v2(db, "SELECT rowid, path, mtime FROM MEDIA_TABLE WHERE rowid > ?1 ORDER BY rowid LIMIT ?2",
+		if (db && sqlite3_prepare_v2(db, "SELECT rowid, path, mtime, duration FROM MEDIA_TABLE WHERE rowid > ?1 ORDER BY rowid LIMIT ?2",
 									 -1, &stmt, NULL) == SQLITE_OK) {
 			sqlite3_bind_int64(stmt, 1, after);
 			sqlite3_bind_int(stmt, 2, RETAG_SLICE);
@@ -5926,6 +5927,7 @@ static void update_retagged(walk_t *w) {
 				const char *path = (const char *)sqlite3_column_text(stmt, 1);
 				slice[n].rowid = sqlite3_column_int64(stmt, 0);
 				slice[n].mtime = sqlite3_column_int64(stmt, 2);
+				slice[n].duration = sqlite3_column_int64(stmt, 3);
 				snprintf(slice[n].path, sizeof(slice[n].path), "%s", path ? path : "");
 				n++;
 			}
@@ -5953,7 +5955,7 @@ static void update_retagged(walk_t *w) {
 			snprintf(last_file, sizeof(last_file), "%s", file);
 
 			struct stat st;
-			bool changed = stat(file, &st) == 0 && (sqlite3_int64)st.st_mtime != slice[i].mtime;
+			bool changed = stat(file, &st) == 0 && ((sqlite3_int64)st.st_mtime != slice[i].mtime || slice[i].duration <= 0);
 			if (!changed || namelist_has(&w->reread, file)) {
 				continue;
 			}
