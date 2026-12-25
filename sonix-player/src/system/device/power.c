@@ -139,6 +139,9 @@ static bool g_usb_present_known;   // false until the cable has been read at lea
 
 
 static long g_hw_brightness = -1;	   // last brightness value actually written to sysfs
+#define DIM_WINDOW_MS 10000u
+static bool g_pre_dim_active;
+static long g_pre_dim_brightness = -1;
 static uint32_t g_last_playing_ms;	   // last tick audio was PLAYING (suspend clock)
 static uint32_t g_ignore_button_until; // tick until which power presses are absorbed
 static uint32_t g_last_active_boot_ms;	// last activity, on a clock that counts suspended time
@@ -1487,6 +1490,7 @@ void power_screen_off(void) {
 	if (!g_screen_on) {
 		return;
 	}
+	g_pre_dim_active = false;
 	g_screen_on = false;
 	g_screen_off_at = lv_tick_get();
 	// The screen going dark opens a new idle window: the standby countdown
@@ -1777,14 +1781,36 @@ static void power_timer_cb(lv_timer_t *timer) {
 	}
 	uint32_t off_idle_wall = boottime_ms() - g_last_active_boot_ms;
 
-	// 4. auto screen-off after the configured input-idle timeout
-	if (g_screen_on && g_cfg.screen_off_enabled && !g_screen_on_hold && !g_screen_view_hold &&
-		input_idle >= g_cfg.screen_off_timeout_ms) {
-		// Say why. A screen that goes dark on its own is indistinguishable
-		// from a crash unless the log records that it was the idle timer.
-		printf("power: screen off after %u ms without input (timeout %u ms)\n", input_idle,
-			   g_cfg.screen_off_timeout_ms);
-		power_screen_off();
+	// 4. dim-first (5% for 10 s) before auto screen-off
+	if (g_screen_on && g_cfg.screen_off_enabled && !g_screen_on_hold && !g_screen_view_hold) {
+		long dim_level = (brightness_max() * 5) / 100;
+		if (dim_level < BRIGHTNESS_MIN) {
+			dim_level = BRIGHTNESS_MIN;
+		}
+		if (g_pre_dim_active && input_idle < g_cfg.screen_off_timeout_ms) {
+			long restore = g_pre_dim_brightness >= BRIGHTNESS_MIN ? g_pre_dim_brightness : g_cfg.brightness;
+			g_pre_dim_active = false;
+			backlight_write(restore);
+		} else if (input_idle >= g_cfg.screen_off_timeout_ms) {
+			if (!g_pre_dim_active && g_cfg.brightness > dim_level && g_cfg.screen_off_timeout_ms > DIM_WINDOW_MS) {
+				g_pre_dim_active = true;
+				g_pre_dim_brightness = g_cfg.brightness;
+				backlight_write(dim_level);
+			} else if (g_pre_dim_active && input_idle < g_cfg.screen_off_timeout_ms + DIM_WINDOW_MS) {
+				/* Hold dim window until 10 s elapse or user wakes. */
+			} else {
+				g_pre_dim_active = false;
+				printf("power: screen off after %u ms without input (timeout %u ms)\n", input_idle,
+				       g_cfg.screen_off_timeout_ms);
+				power_screen_off();
+			}
+		}
+	} else if (g_pre_dim_active) {
+		long restore = g_pre_dim_brightness >= BRIGHTNESS_MIN ? g_pre_dim_brightness : g_cfg.brightness;
+		g_pre_dim_active = false;
+		if (g_screen_on) {
+			backlight_write(restore);
+		}
 	}
 
 	// 4a-bis. the shutdown timer, once it has run out.
@@ -1845,6 +1871,7 @@ void power_set_brightness(long value) {
 	if (value < BRIGHTNESS_MIN) {
 		value = BRIGHTNESS_MIN;
 	}
+	g_pre_dim_active = false;
 	g_cfg.brightness = value;
 	if (g_screen_on) {
 		backlight_write(value); // instant (no fade) for a live settings adjustment

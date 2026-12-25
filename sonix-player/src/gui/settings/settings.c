@@ -1,3 +1,10 @@
+#include <unistd.h>
+#include <fcntl.h>
+#include <errno.h>
+#include <time.h>
+#include <sys/statvfs.h>
+#include <sys/stat.h>
+#include <dirent.h>
 #include "settings.h"
 
 #include <stdio.h>
@@ -622,6 +629,128 @@ static void cw_safecap_toggle_cb(lv_event_t *e) {
 	cyberware_set_safe_cap_enabled(lv_obj_has_state(sw, LV_STATE_CHECKED) ? 1 : 0);
 }
 
+
+/* Strictly read-only SD card diagnostic (64 KB transient chunk, 0 B persistent heap). */
+static bool sd_diag_find_file(const char *dir_path, int depth, int *budget, char *out, size_t out_sz) {
+	if (!dir_path || depth > 3 || *budget <= 0) {
+		return false;
+	}
+	DIR *d = opendir(dir_path);
+	if (!d) {
+		return false;
+	}
+	struct dirent *ent;
+	while ((ent = readdir(d)) != NULL && *budget > 0) {
+		if (ent->d_name[0] == '.') {
+			continue;
+		}
+		(*budget)--;
+		char full[512];
+		int w = snprintf(full, sizeof(full), "%s/%s", dir_path, ent->d_name);
+		if (w <= 0 || (size_t)w >= sizeof(full)) {
+			continue;
+		}
+		struct stat sb;
+		if (stat(full, &sb) != 0) {
+			continue;
+		}
+		if (S_ISREG(sb.st_mode) && sb.st_size >= 65536) {
+			snprintf(out, out_sz, "%s", full);
+			closedir(d);
+			return true;
+		}
+		if (S_ISDIR(sb.st_mode) && sd_diag_find_file(full, depth + 1, budget, out, out_sz)) {
+			closedir(d);
+			return true;
+		}
+	}
+	closedir(d);
+	return false;
+}
+
+static void sd_diag_cb(lv_event_t *e) {
+	(void)e;
+	const char *root = storage_sd_root();
+	if (!root || !root[0]) {
+		root = "/mnt/sd_0";
+	}
+	struct statvfs vfs;
+	if (statvfs(root, &vfs) != 0) {
+		confirm_show("DATA SHARD DIAGNOSTIC", "Status: READ ERROR\nSD card not mounted or unreadable.", "OK", NULL, NULL);
+		return;
+	}
+	uint64_t total_mb = ((uint64_t)vfs.f_blocks * (uint64_t)vfs.f_frsize) / (1024u * 1024u);
+	uint64_t free_mb = ((uint64_t)vfs.f_bavail * (uint64_t)vfs.f_frsize) / (1024u * 1024u);
+
+	char sample[512] = {0};
+	int budget = 64;
+	if (!sd_diag_find_file(root, 0, &budget, sample, sizeof(sample))) {
+		char msg[220];
+		snprintf(msg, sizeof(msg),
+		         "Status: NO READABLE FILE\nFree: %llu MB / %llu MB\n(Read-only check; no files written)",
+		         (unsigned long long)free_mb, (unsigned long long)total_mb);
+		confirm_show("DATA SHARD DIAGNOSTIC", msg, "OK", NULL, NULL);
+		return;
+	}
+
+	uint8_t *buf = malloc(65536);
+	if (!buf) {
+		confirm_show("DATA SHARD DIAGNOSTIC", "Status: READ ERROR\nInsufficient RAM for 64 KB buffer.", "OK", NULL, NULL);
+		return;
+	}
+	int fd = open(sample, O_RDONLY);
+	if (fd < 0) {
+		free(buf);
+		confirm_show("DATA SHARD DIAGNOSTIC", "Status: READ ERROR\nFailed to open sample file.", "OK", NULL, NULL);
+		return;
+	}
+	(void)posix_fadvise(fd, 0, 0, POSIX_FADV_DONTNEED);
+	(void)posix_fadvise(fd, 0, 0, POSIX_FADV_SEQUENTIAL);
+
+	const size_t target = 4u * 1024u * 1024u;
+	size_t total_read = 0;
+	bool had_err = false;
+	struct timespec t0, t1;
+	clock_gettime(CLOCK_MONOTONIC, &t0);
+	while (total_read < target) {
+		size_t want = target - total_read;
+		if (want > 65536u) {
+			want = 65536u;
+		}
+		ssize_t got = read(fd, buf, want);
+		if (got < 0) {
+			if (errno == EINTR) {
+				continue;
+			}
+			had_err = true;
+			break;
+		}
+		if (got == 0) {
+			break;
+		}
+		total_read += (size_t)got;
+	}
+	clock_gettime(CLOCK_MONOTONIC, &t1);
+	(void)posix_fadvise(fd, 0, 0, POSIX_FADV_DONTNEED);
+	close(fd);
+	free(buf);
+
+	if (had_err || total_read == 0) {
+		confirm_show("DATA SHARD DIAGNOSTIC", "Status: READ ERROR\nI/O error while reading SD card.", "OK", NULL, NULL);
+		return;
+	}
+
+	double elapsed = (double)(t1.tv_sec - t0.tv_sec) + (double)(t1.tv_nsec - t0.tv_nsec) / 1e9;
+	double mbs = elapsed > 0.0001 ? ((double)total_read / (1024.0 * 1024.0)) / elapsed : 999.9;
+	const char *badge = mbs >= 10.0 ? "OPTIMAL" : "SLOW";
+	char msg[256];
+	snprintf(msg, sizeof(msg),
+	         "Status: %s\nRead: %.1f MB/s (%.2f MB)\nFree: %llu MB / %llu MB",
+	         badge, mbs, (double)total_read / (1024.0 * 1024.0),
+	         (unsigned long long)free_mb, (unsigned long long)total_mb);
+	confirm_show("DATA SHARD DIAGNOSTIC", msg, "OK", NULL, NULL);
+}
+
 void settings_init(gui_config_t *cfg) {
 	lv_obj_t *container = settingsrow_page(settings_screen, cfg, "settings");
 
@@ -645,6 +774,7 @@ void settings_init(gui_config_t *cfg) {
 	settingsrow_add(container, "Street Cred", NULL, switch_screen_cb, ach_page_screen); /* achievements */
 	cw_lock_page_build(cfg);
 	settingsrow_add(container, "Lock Profile", NULL, switch_screen_cb, cw_lock_screen);
+	settingsrow_add(container, "DATA SHARD DIAGNOSTIC", NULL, sd_diag_cb, NULL);
 	lv_obj_t *beeps_sw = NULL;
 	settingsrow_toggle(container, "Blind-Nav Beeps", &beeps_sw, cw_beeps_toggle_cb);
 	if (beeps_sw) {
